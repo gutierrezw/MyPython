@@ -153,7 +153,7 @@ class DatosVehivulo(TickerInfo, MyOrders):
                 result = self.ib_offline_sync()
                 self.logger.warning(f"IBFallback yfinance: {result}")
                 if " Conexión   :" in self.resumen:
-                    self.resumen[" Conexión   :"] = "IB OFFLINE (yf)"
+                    self.resumen[" Conexión   :"] = "ONLINE (yf)"
         except Exception as e:
             self.logger.error(f"schedule_ib_offline_sync(): {e}")
 
@@ -1952,6 +1952,7 @@ class DashMain:
         self.ars_ts = None
 
         self.root = tk.Tk()
+        self.root.withdraw()
         self.modules = []
         self.cartera = []
         self.it_crypto = 0
@@ -1992,7 +1993,6 @@ class DashMain:
         self.root.config(bg=self.colors["bgcolor"])
         self.root.protocol("WM_DELETE_WINDOW", self.eexit)
         self.root.title(self.program)
-        self.root.state("zoomed")
 
         # frame principal
         self.style = style_app(main=self.root)
@@ -5207,12 +5207,13 @@ class DashMain:
     def _tab_enabled(self, name):
         return self._profile_tabs.get(name, True)
 
-    def _splash_open(self):
-        win = tk.Toplevel(self.root)
+    def _splash_open(self, total=12):
+        self.root.withdraw()
+        win = tk.Toplevel()
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.configure(bg="#1a1a1a")
-        w, h = 340, 90
+        w, h = 360, 120
         sw = win.winfo_screenwidth()
         sh = win.winfo_screenheight()
         win.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
@@ -5221,12 +5222,16 @@ class DashMain:
         )
         status = tk.Label(win, text="Iniciando...", bg="#1a1a1a", fg="#aaaaaa", font=("Segoe UI", 9))
         status.pack()
-        self.root.update()
-        return {"win": win, "status": status}
+        bar = ttk.Progressbar(win, orient="horizontal", length=320, mode="determinate", maximum=total)
+        bar.pack(pady=(6, 0))
+        win.update()
+        return {"win": win, "status": status, "bar": bar, "step": 0, "total": total}
 
     def _splash_step(self, splash, text):
+        splash["step"] += 1
         splash["status"].config(text=text)
-        self.root.update()
+        splash["bar"]["value"] = splash["step"]
+        splash["win"].update()
 
     def run(self):
         """Inicia el dashboard"""
@@ -5317,6 +5322,8 @@ class DashMain:
         self.start_chatbot()
 
         splash["win"].destroy()
+        self.root.deiconify()
+        self.root.state("zoomed")
 
         # Iniciar actualización de totales de inversionescls
         self.actualizar_totales_inversiones()
