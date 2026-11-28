@@ -1972,6 +1972,17 @@ class EstrategiaInversion(BDsystem):  # ----------------------------------------
                 pass
 
 
+# Columnas de `market` que la foto semanal copia tal cual: `market` las pisa en cada corrida y la foto es su única
+# historia. Lo que se puede volver a bajar de Yahoo (precio, volumen, dividendos) no entra.
+_COLS_HISTORIA_EMPRESA = (
+    "inst_ownership_pct", "fh_buy_ratio", "fh_sell_ratio", "fh_total_value", "new_entrants", "full_exits",
+    "fh_call_shares", "fh_put_shares", "delta_call_shares", "delta_put_shares",
+    "insider_ownership_pct", "inst_top_holder", "inst_top_holder_shares", "sharesOutstanding",
+    "analyst_rec", "analyst_mean", "analyst_count", "targetHighPrice", "targetLowPrice",
+    "grossMargins", "ebitdaMargins", "categoriaActivo",
+)
+
+
 class MarketScreen(BDsystem):  # -------------------------------------------------------------------------------------
     """
     clase para manejar operaciones: select, insert y update sobre tabla Market."""
@@ -3942,7 +3953,7 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
             "trailingPE", "forwardPE", "priceToBook", "trailingEps", "forwardEps", "revenueGrowth", "earningsGrowth",
             "returnOnEquity", "returnOnAssets", "operatingMargins", "totalDebt", "freeCashflow", "marketCap",
             "targetMeanPrice", "inst_score", "fh_count", "consenso_tag", "consenso_suma",
-        )
+        ) + _COLS_HISTORIA_EMPRESA
         conn = self._conectar(tabla="select.market")
         cursor = None
         try:
@@ -3979,7 +3990,7 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
             "dividendYield", "dividendRate", "trailingAnnualDividendRate", "payoutRatio", "returnOnEquity",
             "returnOnAssets", "operatingMargins", "revenueGrowth", "earningsGrowth", "totalDebt", "freeCashflow",
             "marketCap", "targetMeanPrice", "inst_score", "fh_count", "currency", "financialCurrency", "fx_balance",
-        )
+        ) + _COLS_HISTORIA_EMPRESA
         clave = ("account", "symbol", "fecha")
         conn = self._conectar(tabla="insert.valoracion_historia")
         cursor = None
