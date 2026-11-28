@@ -3969,6 +3969,8 @@ def sync_valoracion_semanal(account: str) -> dict:
     Sale de `market` (la traza de dividendos incluida). Lo único que se baja son los tipos de cambio del balance, en una
     descarga por corrida: sin ellos el FCF y la deuda de un emisor extranjero no se comparan contra marketCap. La Señal
     se copia de `market`: existe para encartera Y/N y queda NULL en el resto del universo (Doc/plan-valoracion.md § 5).
+    También copia lo que `market` pisa en cada corrida y no se puede volver a bajar (13F con calls y puts, propiedad,
+    analistas, márgenes y categoría; la lista es `_COLS_HISTORIA_EMPRESA`): esta foto es la única historia que queda.
     """
     market = MarketScreen()
     universo = market.load_universo_valoracion(account)
