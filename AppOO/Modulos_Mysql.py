@@ -4014,14 +4014,15 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
                 cursor.close()
             conn.close()
 
-    def load_radar(self, account, symbol=None, fotos=1, universo=False) -> list:
+    def load_radar(self, account, symbol=None, fotos=1, universo=False, columnas=None) -> list:
         """Ejes del radar de las últimas `fotos` fechas de `valoracion_historia`, sin calcular nada.
 
         Con `symbol`, solo ese símbolo. Con `universo`, todas las filas: los pares de la mediana del sector.
         Si no, los símbolos en cartera en la última foto, con su historia completa aunque antes no estuvieran
         en cartera. Devuelve dicts ordenados por símbolo y fecha DESC: la primera fila de cada símbolo es su
-        foto más nueva. [] si no hay foto o la BD falla."""
-        columnas = (
+        foto más nueva. [] si no hay foto o la BD falla. `columnas` reemplaza a las del radar: la pantalla
+        Historia lee con esto las columnas de empresa de la foto."""
+        columnas = columnas or (
             "symbol", "fecha", "encartera", "sector", "industry", "precio", "eje_valor", "eje_futuro",
             "eje_pasado", "eje_salud", "eje_dividendo", "consenso_tag", "consenso_suma",
         )
@@ -4053,6 +4054,39 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         except (Exception, connect.Error) as error:
             _logger.error(f"[Mysql::load_radar]: {error}")
             return []
+        finally:
+            if cursor:
+                cursor.close()
+            conn.close()
+
+    def load_historia_13f(self, symbol) -> dict:
+        """Historia cruda del 13F de un símbolo, sin calcular nada: la arma `historia_13f` (`edgar_13f.py`).
+
+        Devuelve {"filas": [(fund_id, report_date, shares, operation)] de las acciones (STK),
+        "presencia": [(fund_id, report_date)] de cualquier 13F cargado de esos fondos, "nombres": {fund_id: nombre}}.
+        La presencia dice si el fondo presentó un 13F ese trimestre aunque no nombre al símbolo: es lo que separa
+        una salida de un trimestre sin carga. Se mide en `fund_holdings`, no en `fund_filings`. {} si la BD falla."""
+        conn = self._conectar(tabla="select.fund_holdings")
+        cursor = None
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT fund_id, report_date, shares, operation FROM fund_holdings "
+                "WHERE symbol = %s AND option_type = 'STK'",
+                (symbol,),
+            )
+            filas = cursor.fetchall()
+            ids = sorted({f[0] for f in filas})
+            if not ids:
+                return {"filas": [], "presencia": [], "nombres": {}}
+            marcas = ", ".join(["%s"] * len(ids))
+            cursor.execute(f"SELECT DISTINCT fund_id, report_date FROM fund_holdings WHERE fund_id IN ({marcas})", ids)
+            presencia = cursor.fetchall()
+            cursor.execute(f"SELECT id, fund_name FROM funds WHERE id IN ({marcas})", ids)
+            return {"filas": filas, "presencia": presencia, "nombres": dict(cursor.fetchall())}
+        except (Exception, connect.Error) as error:
+            _logger.error(f"[Mysql::load_historia_13f]: {error}")
+            return {}
         finally:
             if cursor:
                 cursor.close()

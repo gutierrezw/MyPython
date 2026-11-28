@@ -37,6 +37,7 @@ from AppValuations.consenso_score import (
     UMBRAL_DIVERGENCIA_CRIPTO,
     DIAS_HISTORIA_DIVERGENCIA_CRIPTO,
 )
+from AppValuations.edgar_13f import historia_13f
 from AppValuations.valoracion_radar import (
     valoracion_historial,
     pares_por_grupo,
@@ -161,7 +162,9 @@ def rotacion_tag(categoria, volume, market_cap, float_shares, shares_outstanding
     return "— BAJA"
 
 
-def bind_tv_web_menu(tree, win, colors=None, col_symbol="#1", get_url=None, on_analisis=None, extras=None):
+def bind_tv_web_menu(
+    tree, win, colors=None, col_symbol="#1", get_url=None, on_analisis=None, extras=None, on_historia=None
+):
     """Agrega menú contextual TradingView/Web/Análisis al hacer click en columna Symbol de un Treeview.
 
     Args:
@@ -172,6 +175,7 @@ def bind_tv_web_menu(tree, win, colors=None, col_symbol="#1", get_url=None, on_a
         get_url: callable(symbol) → url str | None (opcional).
         on_analisis: callable(symbol) → None (opcional). Si se pasa, agrega opción "Análisis".
         extras: callable(symbol) → [(texto, accion)] (opcional). Opciones que dependen del símbolo, al pie.
+        on_historia: callable(symbol) → None (opcional). Si se pasa, agrega opción "Historia".
     """
     bgcolor = (colors or {}).get("bgcolor", "black")
     cgcolor = (colors or {}).get("cgcolor", "DarkCyan")
@@ -233,16 +237,8 @@ def bind_tv_web_menu(tree, win, colors=None, col_symbol="#1", get_url=None, on_a
         tk.Frame(menu, bg="white", height=1).pack(fill=tk.X, padx=2)
         tk.Button(menu, text="Web", command=_web, **btn_cfg).pack(fill=tk.X, padx=1, pady=(0, 1))
 
-        if on_analisis:
-            tk.Frame(menu, bg="white", height=1).pack(fill=tk.X, padx=2)
-            tk.Button(
-                menu,
-                text="Análisis",
-                command=lambda sym=symbol: (menu.destroy(), on_analisis(sym)),
-                **btn_cfg,
-            ).pack(fill=tk.X, padx=1, pady=(0, 1))
-
-        for texto, accion in extras(symbol) if extras else []:
+        fijas = [(t, a) for t, a in (("Análisis", on_analisis), ("Historia", on_historia)) if a]
+        for texto, accion in fijas + (extras(symbol) if extras else []):
             tk.Frame(menu, bg="white", height=1).pack(fill=tk.X, padx=2)
             tk.Button(
                 menu,
@@ -360,6 +356,7 @@ class Screener(tk.Frame):
         self._inst_win = None
         self._cripto_win = None
         self._radar_win = None
+        self._historia_win = None
         self._cand_win = None
         self._exp_win = None
         self._analisis_win = None
@@ -644,6 +641,7 @@ class Screener(tk.Frame):
                 colors=self.colors,
                 on_analisis=self._analisis_for_symbol,
                 extras=self._reingreso_opciones,
+                on_historia=self._show_historia,
             )
 
             # set position of all above objects by pack panel
@@ -1595,7 +1593,14 @@ class Screener(tk.Frame):
 
             _apply_filters()
 
-        bind_tv_web_menu(tree, win, colors=self.colors, get_url=lambda sym: _websites.get(sym), on_analisis=self._analisis_for_symbol)
+        bind_tv_web_menu(
+            tree,
+            win,
+            colors=self.colors,
+            get_url=lambda sym: _websites.get(sym),
+            on_analisis=self._analisis_for_symbol,
+            on_historia=self._show_historia,
+        )
 
         ttk.Button(btn_frame, text="Refresh", width=10, command=_refresh).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(btn_frame, text="Cancel", width=10, command=win.destroy).pack(side=tk.LEFT)
@@ -2305,7 +2310,13 @@ class Screener(tk.Frame):
                     webbrowser.open(str(url))
 
         ct.tree_scroll.bind("<Double-1>", _open_website_consenso)
-        bind_tv_web_menu(ct.tree_fixed, win, colors=self.colors, on_analisis=self._analisis_for_symbol)
+        bind_tv_web_menu(
+            ct.tree_fixed,
+            win,
+            colors=self.colors,
+            on_analisis=self._analisis_for_symbol,
+            on_historia=self._show_historia,
+        )
 
         def _open_consenso_explicado(event):
             tree = event.widget
@@ -2646,6 +2657,270 @@ class Screener(tk.Frame):
             ct.insert_row(values=f["values"], tag=f["tag"])
 
         bind_tv_web_menu(ct.tree_fixed, win, colors=self.colors)
+
+    def _show_historia(self, sym):
+        """Historia de un símbolo: el 13F por trimestre (`fund_holdings`) y las fotos semanales de la empresa
+        (`valoracion_historia`). Solo lee. Pone la regla del 13F de hoy al lado de la corregida para medirla antes
+        de cambiar ningún cálculo (plan de la regla del 13F, `state-13f.md`)."""
+        def _flt(val):
+            try:
+                return float(val)
+            except (TypeError, ValueError):
+                return None
+
+        def _mag(val, signo=False):
+            v = _flt(val)
+            if v is None:
+                return ""
+            s = "+" if signo and v > 0 else ""
+            for corte, suf in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")):
+                if abs(v) >= corte:
+                    return f"{s}{v / corte:,.2f}{suf}"
+            return f"{s}{v:,.0f}"
+
+        def _pct(val, signo=False):
+            v = _flt(val)
+            if v is None:
+                return ""
+            return f"{v:+.1%}" if signo else f"{v:.1%}"
+
+        def _fmt(val, tipo):
+            v = _flt(val)
+            if val is None or (tipo != str and v is None):
+                return ""
+            if tipo == "pct":
+                return _pct(min(v, 1.0) if v > 0 else v)
+            if tipo == "mag":
+                return _mag(v)
+            if tipo == "ent":
+                return f"{v:,.0f}"
+            if tipo == "num":
+                return f"{v:,.2f}"
+            return str(val)
+
+        def _cerrar():
+            win.destroy()
+            self._historia_win = None
+
+        def _mostrar_fondos(_event=None):
+            sel = ct_q.tree_fixed.selection()
+            if not sel:
+                return
+            q = por_trimestre.get(ct_q.tree_fixed.item(sel[0], "values")[0])
+            if not q:
+                return
+            ct_f.delete_row()
+            lbl_fondos.config(
+                text=f"Fondos que se movieron en {q['trimestre']}: {len(q['detalle'])}   ·   "
+                f"mantienen {q['Mantienen']} (no se listan)"
+            )
+            for d in q["detalle"]:
+                delta_pct = d["delta"] / d["antes"] if d["delta"] is not None and d["antes"] else None
+                ct_f.insert_row(
+                    values=(
+                        (nombres.get(d["fund_id"]) or str(d["fund_id"]))[:50],
+                        d["movimiento"],
+                        _mag(d["antes"]),
+                        _mag(d["ahora"]),
+                        _mag(d["delta"], signo=True),
+                        _pct(delta_pct, signo=True),
+                    ),
+                    tag=d["movimiento"],
+                )
+
+        _MOV_COLOR = (
+            ("Entran", "#00FF88"),
+            ("Suben", "#00D4FF"),
+            ("Mantienen", "#888888"),
+            ("Bajan", "#FFA500"),
+            ("Salen", "#FF6060"),
+            ("Sin 13F ant", "#777777"),
+            ("Sin 13F", "#777777"),
+        )
+        _COLS_EMPRESA = (
+            ("fecha", "Fecha", 90, "center", str),
+            ("precio", "Precio", 75, "e", "num"),
+            ("consenso_tag", "Señal", 110, "center", str),
+            ("categoriaActivo", "Cat", 45, "center", str),
+            ("inst_score", "Inst Score", 75, "e", "num"),
+            ("fh_count", "13F Inst", 70, "e", "ent"),
+            ("inst_ownership_pct", "Inst %", 65, "e", "pct"),
+            ("fh_buy_ratio", "13F Buy%", 75, "e", "pct"),
+            ("fh_sell_ratio", "13F Sell%", 75, "e", "pct"),
+            ("new_entrants", "Nuevos", 65, "e", "ent"),
+            ("full_exits", "Salidas", 65, "e", "ent"),
+            ("fh_call_shares", "Calls", 75, "e", "mag"),
+            ("fh_put_shares", "Puts", 75, "e", "mag"),
+            ("insider_ownership_pct", "Insider %", 75, "e", "pct"),
+            ("analyst_rec", "Analistas", 85, "center", str),
+            ("analyst_mean", "Ana Media", 75, "e", "num"),
+            ("analyst_count", "Ana N", 55, "e", "ent"),
+            ("targetMeanPrice", "Tgt Mean", 75, "e", "num"),
+            ("targetHighPrice", "Tgt High", 75, "e", "num"),
+            ("targetLowPrice", "Tgt Low", 75, "e", "num"),
+            ("grossMargins", "Gross M", 70, "e", "pct"),
+            ("ebitdaMargins", "EBITDA M", 75, "e", "pct"),
+            ("operatingMargins", "Op M", 65, "e", "pct"),
+            ("inst_top_holder", "Top Holder", 200, "w", str),
+        )
+
+        if self._historia_win is not None and self._historia_win.winfo_exists():
+            self._historia_win.destroy()
+
+        cruda = self.ScMarket.load_historia_13f(sym)
+        nombres = cruda.get("nombres", {})
+        trimestres = historia_13f(cruda.get("filas", []), cruda.get("presencia", []))
+        por_trimestre = {q["trimestre"]: q for q in trimestres}
+        fotos = self.ScMarket.load_radar(
+            self.account, symbol=sym, fotos=520, columnas=tuple(c[0] for c in _COLS_EMPRESA)
+        )
+        fila = next((r for r in (self.market or []) if self.ix and r[self.ix.index("symbol")] == sym), None)
+        hoy = {c: fila[self.ix.index(c)] if fila and c in self.ix else None
+               for c in ("shortName", "fh_count", "fh_buy_ratio", "fh_sell_ratio")}
+
+        win = tk.Toplevel(self)
+        self._historia_win = win
+        win.protocol("WM_DELETE_WINDOW", _cerrar)
+        win.title(f"Historia — {sym}")
+        win.configure(bg="black")
+        win.geometry("1200x800+600+150")
+
+        tk.Label(
+            win,
+            text=f"Historia — {sym}   {(hoy['shortName'] or '')[:40]}",
+            bg="black",
+            fg="cyan",
+            font=("Arial", 11, "bold"),
+        ).pack(pady=(8, 2))
+        tk.Label(
+            win,
+            text=f"Hoy en market (regla vigente: última fila de cada fondo, de cualquier trimestre):   "
+            f"13F Inst {_fmt(hoy['fh_count'], 'ent') or '—'}   ·   13F Buy% {_pct(hoy['fh_buy_ratio']) or '—'}"
+            f"   ·   13F Sell% {_pct(hoy['fh_sell_ratio']) or '—'}",
+            bg="black",
+            fg="#999999",
+            font=("Arial", 9),
+        ).pack(pady=(0, 4))
+
+        # El pie primero y con side=BOTTOM, como en Señal Cripto: si falta alto se recorta una tabla, no el Cancel.
+        pie = tk.Frame(win, bg="#111111")
+        pie.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(2, 6))
+        for mov, color in _MOV_COLOR:
+            tk.Label(pie, text=mov, bg="#111111", fg=color, font=("Arial", 9)).pack(side=tk.LEFT, padx=6, pady=2)
+        ttk.Button(pie, text="Cancel", width=10, command=_cerrar).pack(side=tk.RIGHT, padx=8, pady=2)
+        tk.Label(
+            win,
+            text="Trimestre = el de presentación del 13F, que informa la tenencia del trimestre anterior.   "
+            "Buy%/Sell% hoy = la operación guardada: (NEW + BUY) / fondos y SELL / fondos.\n"
+            "Buy%/Sell% corr = (Entran + Suben) y (Bajan + Salen) sobre Entran + Suben + Mantienen + Bajan + Salen.   "
+            "Los dos Sin 13F no cuentan: el fondo no tiene 13F cargado en uno de los dos trimestres.",
+            bg="black",
+            fg="#777777",
+            font=("Arial", 8),
+            justify=tk.LEFT,
+        ).pack(side=tk.BOTTOM, fill=tk.X, padx=10)
+
+        cols_q = (
+            ("Trimestre", 80, "center"),
+            ("Fondos", 60, "e"),
+            ("Acciones", 85, "e"),
+            ("Δ Acc", 85, "e"),
+            ("Entran", 60, "e"),
+            ("Suben", 60, "e"),
+            ("Mantienen", 75, "e"),
+            ("Bajan", 60, "e"),
+            ("Salen", 60, "e"),
+            ("Sin 13F ant", 85, "e"),
+            ("Sin 13F", 65, "e"),
+            ("Buy% hoy", 75, "e"),
+            ("Sell% hoy", 75, "e"),
+            ("Buy% corr", 75, "e"),
+            ("Sell% corr", 75, "e"),
+        )
+        texto_13f = "13F por trimestre (fund_holdings)"
+        if not cruda:
+            texto_13f += "   ·   no se pudo leer la BD"
+        elif not trimestres:
+            texto_13f += "   ·   sin filas del 13F para este símbolo"
+        tk.Label(win, text=texto_13f, bg="black", fg="white", font=("Arial", 9, "bold")).pack(anchor="w", padx=10)
+        frame_q = tk.Frame(win, bg="black")
+        frame_q.pack(fill=tk.X, padx=8, pady=(0, 4))
+        ct_q = CustomTreeview(
+            master=frame_q,
+            columns=tuple(c[0] for c in cols_q),
+            fixed_columns=("Trimestre",),
+            height=6,
+            column_alignments={c[0]: {"anchor": c[2], "width": c[1]} for c in cols_q},
+        )
+        for q in trimestres:
+            ct_q.insert_row(
+                values=(
+                    q["trimestre"],
+                    q["fondos"],
+                    _mag(q["acciones"]),
+                    _mag(q["delta_acciones"], signo=True),
+                    q["Entran"],
+                    q["Suben"],
+                    q["Mantienen"],
+                    q["Bajan"],
+                    q["Salen"],
+                    q["Sin 13F ant"],
+                    q["Sin 13F"],
+                    _pct(q["buy_hoy"]),
+                    _pct(q["sell_hoy"]),
+                    _pct(q["buy_corr"]),
+                    _pct(q["sell_corr"]),
+                )
+            )
+
+        lbl_fondos = tk.Label(win, text="", bg="black", fg="white", font=("Arial", 9, "bold"))
+        lbl_fondos.pack(anchor="w", padx=10)
+        cols_f = (
+            ("Fondo", 340, "w"),
+            ("Movimiento", 100, "center"),
+            ("Acc antes", 110, "e"),
+            ("Acc ahora", 110, "e"),
+            ("Δ Acc", 110, "e"),
+            ("Δ%", 80, "e"),
+        )
+        frame_f = tk.Frame(win, bg="black")
+        frame_f.pack(fill=tk.X, padx=8, pady=(0, 4))
+        ct_f = CustomTreeview(
+            master=frame_f,
+            columns=tuple(c[0] for c in cols_f),
+            fixed_columns=("Fondo", "Movimiento"),
+            sort_columns=True,
+            height=10,
+            column_alignments={c[0]: {"anchor": c[2], "width": c[1]} for c in cols_f},
+        )
+        for mov, color in _MOV_COLOR:
+            ct_f.tag_configure(mov, foreground=color)
+
+        texto_emp = f"Empresa por foto semanal (valoracion_historia): {len(fotos)} fotos"
+        if fotos and all(f.get("inst_top_holder") is None and f.get("analyst_count") is None for f in fotos):
+            texto_emp += "   ·   las columnas nuevas se llenan desde la foto del 2026-11-30"
+        tk.Label(win, text=texto_emp, bg="black", fg="white", font=("Arial", 9, "bold")).pack(anchor="w", padx=10)
+        frame_e = tk.Frame(win, bg="black")
+        frame_e.pack(fill=tk.X, padx=8, pady=(0, 4))
+        ct_e = CustomTreeview(
+            master=frame_e,
+            columns=tuple(c[1] for c in _COLS_EMPRESA),
+            fixed_columns=("Fecha",),
+            height=8,
+            column_alignments={c[1]: {"anchor": c[3], "width": c[2]} for c in _COLS_EMPRESA},
+        )
+        for foto in fotos:
+            ct_e.insert_row(values=tuple(_fmt(foto.get(c[0]), c[4]) for c in _COLS_EMPRESA))
+
+        for ct in (ct_q, ct_f, ct_e):
+            ct.master.config(bg="black")
+            ct.heard.config(bg="black")
+            ct.right.config(bg="black")
+
+        ct_q.tree_fixed.bind("<<TreeviewSelect>>", _mostrar_fondos, add="+")
+        primeros = ct_q.tree_fixed.get_children()
+        if primeros:
+            ct_q.tree_fixed.selection_set(primeros[0])
 
     def _show_radar_cartera(self):
         def _mover(event):
