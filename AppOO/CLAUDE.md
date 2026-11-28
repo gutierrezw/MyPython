@@ -1,15 +1,11 @@
 # AppOO — Convenciones específicas del proyecto
 
-## ⚙️ Protocolo Obligatorio
+## ⚙️ Reglas de trabajo
 
-**Al inicio de CADA SESIÓN y cuando hay CONFLICTO de decisión:**
-- Leer `FEEDBACK.md` (18 patrones validados) — vive en el directorio de memoria
-  (`~/.claude/projects/c--Users-InversionesWildaga-Documents-MyPython/memory/FEEDBACK.md`),
-  visible desde el vault como `10-Memoria/FEEDBACK.md`. **No está en la raíz del repo.**
-- Consultar si ya existe solución para el problema
-- Evitar duplicar enfoques ya resueltos
+**Ante una duda de cómo trabajar:** `MEMORY.md` (se carga solo en cada sesión) enlaza cada regla de trabajo; abrir
+la que aplique antes de decidir. Si dos reglas chocan, preguntar en vez de elegir una.
 
-**Motivo:** Asegurar consistencia sesión a sesión. FEEDBACK.md es fuente de verdad para patrones de trabajo.
+`FEEDBACK.md` se retiró el 2026-11-28: duplicaba ese índice y había quedado con enlaces a reglas fusionadas o borradas.
 
 ---
 
@@ -452,7 +448,9 @@ def Agente_NombreNuevo(self):
 ("Agente_NombreNuevo", self.Agente_NombreNuevo, 300),
 ```
 
-**4. Logger** (si emite logs propios) → registrar en `Class_debugging.py` junto a los otros loggers.
+**4. Logger** (si emite logs propios) → registrar en `Class_debugging.py` junto a los otros loggers. Máximo 3 o 4
+agentes por logger, agrupados por dominio (`Stock`, `EDGAR`, `Institucion`…): al ver `Agente.EDGAR ERROR` se sabe
+qué pipeline falló.
 
 ### La traza de un agente no puede vivir en el log común
 
@@ -1462,7 +1460,7 @@ varios commits y el último no es más importante que el primero.
    MISMO commit lógico (ver mapa abajo). Un doc que describe código que ya no existe es peor
    que no tener doc: las decisiones de subir a PROD se leen desde ahí.
 2. ¿Quedó algún acuerdo de UI/columnas sin registrar?
-3. ¿Hay ideas o decisiones relevantes para guardar en MEMORY/FEEDBACK?
+3. ¿Hay ideas o decisiones relevantes para guardar en memoria?
 4. ¿Todos los cambios de código tienen su contraparte en datos (header + valor en mismo orden)?
 5. ¿Se documentaron nuevos índices o cambios en la BD?
 6. Si `00-Home.md` quedó desactualizado → actualizarlo (módulos nuevos, estado cambiado)
