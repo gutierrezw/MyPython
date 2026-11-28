@@ -404,3 +404,86 @@ def sync_13f_holdings(account: str) -> dict:
         "inserted_holdings": inserted_holdings,
         "inserted_options": inserted_options,
     }
+
+
+_MOVIMIENTOS_13F = ("Entran", "Suben", "Mantienen", "Bajan", "Salen", "Sin 13F ant", "Sin 13F")
+
+
+def historia_13f(filas: list, presencia: list) -> list:
+    """Una fila por trimestre del 13F de un símbolo, con la regla de hoy y con la corregida. No escribe nada.
+
+    `filas` y `presencia` son las de `MarketScreen.load_historia_13f`. El trimestre es el de `report_date`, que es
+    la fecha de presentación: lo informado es la tenencia del trimestre anterior. Cada fondo entra con su última
+    fila del trimestre y se compara contra su última fila del trimestre calendario anterior.
+
+    - Lo tiene en los dos: Suben, Bajan o Mantienen, por acciones.
+    - Lo tiene ahora y no antes: Entran si el fondo presentó un 13F el trimestre anterior; si no, Sin 13F ant.
+    - Lo tenía y ya no: Salen si el fondo presentó un 13F este trimestre; si no, Sin 13F.
+
+    La regla de hoy es la `operation` guardada: (NEW + BUY) / filas y SELL / filas. La corregida es
+    (Entran + Suben) / base y (Bajan + Salen) / base, con base = Entran + Suben + Mantienen + Bajan + Salen: los
+    dos Sin 13F quedan afuera porque no hay contra qué comparar. Devuelve el trimestre más nuevo primero."""
+    def _trimestre(fecha):
+        return fecha.year, (fecha.month - 1) // 3 + 1
+
+    def _anterior(q):
+        return (q[0], q[1] - 1) if q[1] > 1 else (q[0] - 1, 4)
+
+    def _ratio(parte, total):
+        return parte / total if total else None
+
+    tenencia = {}
+    for fund_id, fecha, shares, operation in filas:
+        q = _trimestre(fecha)
+        vigente = tenencia.setdefault(q, {}).get(fund_id)
+        if vigente is None or fecha > vigente[0]:
+            tenencia[q][fund_id] = (fecha, shares or 0, operation)
+    cargado = {}
+    for fund_id, fecha in presencia:
+        cargado.setdefault(fund_id, set()).add(_trimestre(fecha))
+
+    resultado = []
+    for q in sorted(tenencia, reverse=True):
+        previo = _anterior(q)
+        ahora, antes = tenencia[q], tenencia.get(previo, {})
+        conteo = dict.fromkeys(_MOVIMIENTOS_13F, 0)
+        detalle = []
+        for fund_id, (_fecha, shares, _op) in ahora.items():
+            previas = antes[fund_id][1] if fund_id in antes else None
+            if previas is not None:
+                mov = "Suben" if shares > previas else "Bajan" if shares < previas else "Mantienen"
+                delta = shares - previas
+            elif previo in cargado.get(fund_id, ()):
+                mov, delta = "Entran", shares
+            else:
+                mov, delta = "Sin 13F ant", None
+            conteo[mov] += 1
+            detalle.append({"fund_id": fund_id, "movimiento": mov, "antes": previas, "ahora": shares, "delta": delta})
+        for fund_id, (_fecha, previas, _op) in antes.items():
+            if fund_id in ahora:
+                continue
+            if q in cargado.get(fund_id, ()):
+                mov, shares, delta = "Salen", 0, -previas
+            else:
+                mov, shares, delta = "Sin 13F", None, None
+            conteo[mov] += 1
+            detalle.append({"fund_id": fund_id, "movimiento": mov, "antes": previas, "ahora": shares, "delta": delta})
+        detalle = [d for d in detalle if d["movimiento"] != "Mantienen"]
+        detalle.sort(key=lambda d: -abs(d["delta"] if d["delta"] is not None else (d["ahora"] or d["antes"] or 0)))
+
+        operaciones = [op for _f, _s, op in ahora.values()]
+        base = sum(conteo[m] for m in ("Entran", "Suben", "Mantienen", "Bajan", "Salen"))
+        acciones = sum(s for _f, s, _op in ahora.values())
+        resultado.append({
+            "trimestre": f"{q[0]}-T{q[1]}",
+            "fondos": len(ahora),
+            "acciones": acciones,
+            "delta_acciones": acciones - sum(s for _f, s, _op in antes.values()) if antes else None,
+            **conteo,
+            "buy_hoy": _ratio(sum(op in ("NEW", "BUY") for op in operaciones), len(operaciones)),
+            "sell_hoy": _ratio(sum(op == "SELL" for op in operaciones), len(operaciones)),
+            "buy_corr": _ratio(conteo["Entran"] + conteo["Suben"], base),
+            "sell_corr": _ratio(conteo["Bajan"] + conteo["Salen"], base),
+            "detalle": detalle,
+        })
+    return resultado
