@@ -1229,11 +1229,13 @@ Dos tramos mas del mismo hecho, cerrados el 2026-10-10:
   **174 ya existian por (cuenta, simbolo, idtrans) y 14 eran reales**. `DashMain.py:801` (websocket) sigue
   validando por hash — mismo riesgo, no tocado porque es el camino en vivo.
 
-### Script de monitoreo
-`SchemasSQL/mysql_index_analyzer.py` — analiza schema, índices sin uso, full scans y configuración InnoDB.
+### Monitoreo del schema
+`MyNode/server-api/lib/schemaHealth.js` es la única implementación: índices sin uso, full scans y buffer pool. La
+usan los MCP `get_schema_health` / `get_slow_queries` y la tarea "Reporte Semanal MySQL" del Task Scheduler (lunes
+8:00, `server-api/scripts/trigger-schema-health.ps1`), que deja el reporte en el Report Center.
 
-### Tarea recurrente
-Cada lunes 8am → reporte HTML por Gmail (configurado en Claude Scheduled).
+Reemplazó a `SchemasSQL/mysql_index_analyzer.py`, que ya no está en el repo, y al reporte por Gmail de
+`mysql-weekly-report`, retirado el 2026-07-12 porque duplicaba las consultas de `schemaHealth.js`.
 
 ---
 
