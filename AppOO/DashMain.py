@@ -52,6 +52,8 @@ from Class_DataFrame import (
     grupo_region,
     CacheHut,
     draw_rentabilidad,
+    draw_radar,
+    color_senal,
 )
 from Class_ApiIBrks import IB
 from Class_ApiBinnace import BinanceClient, comision_a_usd
@@ -4083,6 +4085,25 @@ class DashMain:
                         draw_rentabilidad(fg=rg, cv=rv, datos=datos, symbol=symbol, cchart=cchart, cgcolor=cgc)
                     rv.draw()
 
+                _bg = self.colors.get("cgcolor", "#000000")
+                if not es_fci_crypto:
+                    # Stock: el radar de la última foto de valoración con su Señal debajo, el mismo de "Análisis".
+                    # FCI y Crypto no tienen foto en valoracion_historia: siguen con sus métricas
+                    foto = self.Market.load_radar(account=self.account, symbol=symbol)
+                    ultima = foto[0] if foto else None
+                    fig_radar = Figure(figsize=(1.38, 2.2), dpi=110, layout="tight")
+                    fig_radar.get_layout_engine().set(pad=0.3)
+                    fig_radar.set_facecolor(_bg)
+                    ax_radar = fig_radar.add_subplot(projection="polar")
+                    ax_radar.set_facecolor(_bg)
+                    draw_radar(ax_radar, ultima, color_senal(ultima["consenso_tag"] if ultima else None))
+                    titulo = f"{symbol}\nValoración {ultima['fecha']:%d/%m}" if ultima else symbol
+                    ax_radar.set_title(titulo, color="white", fontsize=7, pad=10)
+                    cv_radar = FigureCanvasTkAgg(fig_radar, master=windows)
+                    cv_radar.draw()
+                    cv_radar.get_tk_widget().grid(row=1, column=0, columnspan=2, sticky="n", pady=4)
+                    return
+
                 inicial = datos["Close"].iloc[0] if not datos.empty else 0
                 final = datos["Close"].iloc[-1] if not datos.empty else 0
                 years = max(len(datos) / 252, 1)
@@ -4116,8 +4137,8 @@ class DashMain:
                     "APR": f"{apr:+.1%}",
                 }
 
-                # Para FCI/Crypto: campos calculados. Para Stock: dividendos
-                if es_fci_crypto and not datos.empty:
+                # FCI/Crypto: métricas calculadas sobre la serie de precios
+                if not datos.empty:
                     # Calcular métricas para FCI/Crypto
                     volatilidad = datos["Close"].pct_change().std() * (252 ** 0.5) if len(datos) > 1 else 0
                     retornos = datos["Close"].pct_change().dropna()
@@ -4132,14 +4153,6 @@ class DashMain:
                         "Max Drawdown": f"{drawdown:.2%}",
                         "Profit Factor": f"{profit_factor:.2f}",
                     })
-                else:
-                    # Para Stock: campos de dividendos
-                    analisis.update({
-                        "Div Yield": f"{(yf_activo or {}).get('dividendYield') or 0:.2f}%",
-                        "Div Rate": f"{(yf_activo or {}).get('dividendRate') or 0:.2f}",
-                        "P/E": f"{(yf_activo or {}).get('trailingPE') or 0:.1f}",
-                        "Beta": f"{(yf_activo or {}).get('beta') or 0:.2f}",
-                    })
 
                 analisis.update({
                     "─" * 12: "",
@@ -4147,7 +4160,6 @@ class DashMain:
                     "Señal": consenso_lbl,
                 })
 
-                _bg = self.colors.get("cgcolor", "#000000")
                 for i, (key, value) in enumerate(analisis.items()):
                     if key.startswith("─"):
                         tk.Frame(windows, bg="#333333", height=1).grid(

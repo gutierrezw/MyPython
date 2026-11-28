@@ -2675,6 +2675,44 @@ class Screener(tk.Frame):
             win.destroy()
             self._radar_win = None
 
+        def _filtrar(clave):
+            # Un clic en un contador deja solo esa Señal (o solo los que tienen aviso); otro clic en el mismo,
+            # o en "Todas", los muestra todos. Igual que la ventana Señal
+            if clave is None and filtro["clave"] is None:
+                return
+            filtro["clave"] = None if clave == filtro["clave"] else clave
+            _mostrar()
+
+        def _mostrar():
+            visibles = [
+                s for s in orden
+                if filtro["clave"] is None
+                or (filtro["clave"] == "aviso" and avisos[s])
+                or (por_symbol[s][0]["consenso_tag"] or "— S/D") == filtro["clave"]
+            ]
+            filas_grilla = max(1, math.ceil(len(visibles) / columnas))
+            fig.clear()
+            fig.subplots_adjust(left=0.02, right=0.98, top=0.93, bottom=0.03, wspace=0.45, hspace=0.55)
+            por_ax.clear()
+            for i, s in enumerate(visibles):
+                fila = por_symbol[s][0]
+                color = color_senal(fila["consenso_tag"])
+                ax = fig.add_subplot(filas_grilla, columnas, i + 1, projection="polar")
+                ax.set_facecolor("#111111")
+                draw_radar(ax, fila, color, etiquetas=False)
+                ax.set_title(s + (" ⚠" if avisos[s] else ""), color=color, fontsize=8, pad=3)
+                por_ax[ax] = s
+            # El alto de la figura crece con las filas y el lienzo hace scroll: los radares no se achican
+            alto = 140 * filas_grilla
+            scroll.itemconfig(item, height=alto)
+            scroll.configure(scrollregion=(0, 0, 0, alto))
+            scroll.yview_moveto(0)
+            canvas.draw_idle()
+            cuantos = f"{len(orden)}" if filtro["clave"] is None else f"{len(visibles)} de {len(orden)}"
+            hdr.config(text=f"Radar de valoración — cartera Stock ({cuantos} símbolos)   ·   foto {fecha:%d/%m/%Y}")
+            for k, lbl in contador_lbl.items():
+                lbl.config(bg="#333333" if k == filtro["clave"] else "#111111")
+
         if self._radar_win is not None and self._radar_win.winfo_exists():
             self._radar_win.lift()
             return
@@ -2713,23 +2751,19 @@ class Screener(tk.Frame):
             textos[s] = "\n".join(lineas)
 
         columnas = 10
-        filas_grilla = math.ceil(len(orden) / columnas)
         fecha = max(f["fecha"] for f in historia)
+        filtro = {"clave": None}
+        contador_lbl = {}
 
         win = tk.Toplevel(self)
         self._radar_win = win
         win.protocol("WM_DELETE_WINDOW", _cerrar)
         win.title("Radar — cartera Stock")
         win.configure(bg="black")
-        win.geometry(f"1240x{min(140 * filas_grilla + 190, 900)}+{120}+{60}")
+        win.geometry(f"1240x{min(140 * math.ceil(len(orden) / columnas) + 190, 900)}+{120}+{60}")
 
-        tk.Label(
-            win,
-            text=f"Radar de valoración — cartera Stock ({len(orden)} símbolos)   ·   foto {fecha:%d/%m/%Y}",
-            bg="black",
-            fg="cyan",
-            font=("Arial", 11, "bold"),
-        ).pack(pady=(8, 2))
+        hdr = tk.Label(win, bg="black", fg="cyan", font=("Arial", 11, "bold"))
+        hdr.pack(pady=(8, 2))
         tk.Label(
             win,
             text=(
@@ -2744,30 +2778,37 @@ class Screener(tk.Frame):
 
         pie = tk.Frame(win, bg="#111111")
         pie.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(2, 6))
+        lbl_todas = tk.Label(
+            pie, text=f"Todas: {len(orden)}", bg="#111111", fg="white", font=("Arial", 9), cursor="hand2"
+        )
+        lbl_todas.pack(side=tk.LEFT, padx=10, pady=2)
+        lbl_todas.bind("<Button-1>", lambda _e: _filtrar(None))
         for tag, cantidad in contadores.items():
-            tk.Label(pie, text=f"{tag}: {cantidad}", bg="#111111", fg=color_senal(tag), font=("Arial", 9)).pack(
-                side=tk.LEFT, padx=10, pady=2
+            contador_lbl[tag] = tk.Label(
+                pie, text=f"{tag}: {cantidad}", bg="#111111", fg=color_senal(tag), font=("Arial", 9), cursor="hand2"
             )
-        tk.Label(
+        contador_lbl["aviso"] = tk.Label(
             pie, text=f"⚠ con aviso: {sum(1 for s in orden if avisos[s])}", bg="#111111", fg="#FFA500",
-            font=("Arial", 9),
-        ).pack(side=tk.LEFT, padx=10, pady=2)
+            font=("Arial", 9), cursor="hand2",
+        )
+        for clave, lbl in contador_lbl.items():
+            lbl.pack(side=tk.LEFT, padx=10, pady=2)
+            lbl.bind("<Button-1>", lambda _e, k=clave: _filtrar(k))
         ttk.Button(pie, text="Cancel", width=10, command=_cerrar).pack(side=tk.RIGHT, padx=8, pady=2)
 
-        fig = Figure(figsize=(12.2, 1.4 * filas_grilla), dpi=100, facecolor="black")
-        fig.subplots_adjust(left=0.02, right=0.98, top=0.93, bottom=0.03, wspace=0.45, hspace=0.55)
+        barra = ttk.Scrollbar(win, orient="vertical")
+        barra.pack(side=tk.RIGHT, fill=tk.Y)
+        scroll = tk.Canvas(win, bg="black", highlightthickness=0, yscrollcommand=barra.set)
+        scroll.pack(fill=tk.BOTH, expand=True, padx=(8, 0))
+        barra.config(command=scroll.yview)
+        fig = Figure(figsize=(12.2, 1.4), dpi=100, facecolor="black")
         por_ax = {}
-        for i, s in enumerate(orden):
-            fila = por_symbol[s][0]
-            color = color_senal(fila["consenso_tag"])
-            ax = fig.add_subplot(filas_grilla, columnas, i + 1, projection="polar")
-            ax.set_facecolor("#111111")
-            draw_radar(ax, fila, color, etiquetas=False)
-            ax.set_title(s + (" ⚠" if avisos[s] else ""), color=color, fontsize=8, pad=3)
-            por_ax[ax] = s
-        canvas = FigureCanvasTkAgg(fig, master=win)
-        canvas.draw()
-        canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True, padx=8)
+        canvas = FigureCanvasTkAgg(fig, master=scroll)
+        item = scroll.create_window((0, 0), window=canvas.get_tk_widget(), anchor="nw", width=1200)
+        # El ancho de la figura sigue al de la ventana; el alto lo fija _mostrar() según las filas
+        scroll.bind("<Configure>", lambda e: scroll.itemconfig(item, width=e.width))
+        win.bind("<MouseWheel>", lambda e: scroll.yview_scroll(-e.delta // 120, "units"), add="+")
+        _mostrar()
 
         tip = {"symbol": None, "win": tk.Toplevel(win)}
         tip["win"].withdraw()
