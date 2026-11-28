@@ -17,7 +17,7 @@ COHERENCIA_DIVIDENDO = (0.5, 2.0)
 VENTANA_DIVIDENDO_DIAS = 350
 DIVIDENDO_VIGENTE_DIAS = 400
 SECTORES_SIN_PAYOUT = ("Real Estate",)
-INDUSTRIAS_SIN_PAYOUT = ("Asset Management", "Oil & Gas Midstream")
+INDUSTRIAS_SIN_PAYOUT = ("Oil & Gas Midstream",)
 # Columnas de `valoracion_historia` con los 5 ejes, en el orden en que se dibujan (sentido horario desde arriba)
 COLUMNAS_EJES = ("eje_valor", "eje_futuro", "eje_pasado", "eje_salud", "eje_dividendo")
 UMBRAL_CAMBIO_EJE = 0.15
