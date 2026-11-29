@@ -173,7 +173,10 @@ desaparece, **no** para saber si la Señal predice. Y sale cargada a la baja (22
 positivos): cuando el libro entero se mueve junto, la historia propia lo lee como par por par.
 `UNANIME`/`CONSENSO`/`SALIDA` siguen sin emitirse: un solo eje.
 
-## Moneda de los datos de Yahoo — regla transversal (2026-11-23)
+## Moneda de los datos de Yahoo — regla transversal
+
+Mediciones, inventario de los lugares que la tocaban y cómo se cerró cada uno: `20-Proyecto/plan-valoracion.md`
+§ 0.5 y § 0.6.
 
 **Un cociente vale solo si el numerador y el denominador están en la misma moneda y en la misma unidad.**
 Yahoo no declara la moneda de cada campo. Solo trae dos referencias: `currency` es la moneda de cotización y
@@ -186,75 +189,20 @@ Yahoo no declara la moneda de cada campo. Solo trae dos referencias: `currency` 
 | `freeCashflow`, `totalDebt`, `trailingAnnualDividendRate` | Balance (`financialCurrency`). En algunos ADR (BP, DEO, HSBC, BHP) el trailing además es **por acción ordinaria** |
 | `forwardEps`, `trailingEps` y los ratios que los usan (`forwardPE`, `priceToBook`) | No declarada: el `forwardEps` de ENIC es 539 veces su trailing |
 
-El detalle está en `Doc/plan-valoracion.md` § 0.5.
-
-**Medido el 2026-11-23** sobre la cuenta de Stock, sin `X` ni `C`:
-
-- 1.200 filas son USD/USD.
-- **70 tienen el balance en otra moneda, repartidas en 15 monedas.**
-- 84 no traen `financialCurrency`.
-- En cartera hay 12 con balance en 5 monedas:
-  - CAD: ENB, SNDL, TU
-  - BRL: ABEV, CIG, PBR, TIMB, VALE
-  - EUR: NOMD, UL
-  - CNY: BABA
-  - GBP: RELX
-- El cociente `trailingAnnualDividendRate / dividendRate` **reproduce el tipo de cambio**: CAD 1,43 contra un 1/fx de
-  1,43; GBP 0,76 contra 0,76. Esa diferencia no es ruido: es la moneda.
-
 Reglas:
 
-- **Un total del balance contra el precio o contra `marketCap`** se convierte con `{moneda}USD=X` o no se compara. El
-  patrón ya existe en `Class_customer.py:2888`.
+- **Un total del balance contra el precio o contra `marketCap`** se convierte con `{moneda}USD=X` o no se compara.
+  `tipos_de_cambio` (`Class_Screener.py`) baja las tasas y `_en_cotizacion` (`valoracion_radar.py`) convierte con
+  `fx_balance`. Sin tasa el componente no entra: un tipo de cambio faltante nunca se trata como 1.
 - **Un dato del balance expresado por acción no se arregla con el tipo de cambio.** Además de la moneda carga la
   relación ADR/acción, y Yahoo no la informa. En su lugar se usa el total contra `marketCap`, o un dato que ya esté en
   la moneda de cotización: `dividendRate` o la historia de dividendos de yfinance.
-- **Un `financialCurrency` vacío se trata como misma moneda.** Son 84 filas y ninguna está en cartera.
-
-Inventario de los lugares que la rompen o la rozan:
-
-| Lugar | Qué hace | Estado |
-|---|---|---|
-| `sync_dividend_status_screener` (`Class_Screener.py:3372`) y `rendimiento_dividends` (`Class_customer.py:3083`) | Ponían `trailingAnnualDividendRate / precio` como último año de la serie. Con esa serie escriben `categoriaActivo`: el primero en ex-cartera, el segundo en cartera | **Cerrado 2026-11-23.** Los dos llaman a `valoracion_historial`. Ver el detalle debajo de la tabla |
-| Gráfico de dividendos del Screener (`Class_Screener.py:1263`) y del popup de cartera | Calculaba el mismo cociente, pero solo para mostrar | **Cerrado 2026-11-23.** Dibuja la serie y la banda de `valoracion_historial` |
-| `valoracion_radar` (prueba del FCF en la trampa, eje Salud) | Hasta el 2026-11-25 tenía la guarda `_misma_moneda`, que con monedas distintas apagaba el componente. Hoy `_en_cotizacion` convierte `freeCashflow` y `totalDebt` con `fx_balance`, que `sync_valoracion_semanal` baja con `tipos_de_cambio` (`Class_Screener.py`). Sin tasa, el componente no entra; nunca se usa 1 | **Cerrado 2026-11-25** (Decisión 7 del plan). El respaldo del trailing para `dividendRate` sigue exigiendo misma moneda, porque es un dato por acción |
-| Columnas `Free CF` / `Total Debt` / `Ann Div $` del Screener | Muestran el dato en la moneda del balance, junto a `Fin Cur` | Correcto: no divide |
-| `forwardPE` / `priceToBook` de Yahoo | Heredan la unidad del EPS o del valor libro | **Cerrado 2026-11-25: se deja así** (Decisión 4 del plan). ENIC es el único error de unidad medido. Las otras 41 filas fuera de rango tienen un trailing deprimido o inflado, y la guarda que se probó creaba 6 trampas falsas |
-| `detalle_dividendos` (`DashMain.py`) | Calcula con `dividendRate`; el trailing solo actúa como filtro | Correcto |
-
-**Detalle de la primera fila.** Sobre los 53 pagadores extranjeros, **45** tienen el trailing fuera de [0,8 ; 1,25]
-veces el `dividendRate`. De esos 45, 30 están clasificados `I` y 15 `S`.
-
-- En cartera: ABEV, CIG, PBR, VALE, ENB, TU, BABA y RELX. En ex-cartera: BTI.
-- CIG figura con un rendimiento de 70% contra un 8,5% real. De ahí sale el `+1` del `Val` viejo de su Señal.
-- Lo cierra la etapa 3 del plan de valoración, que arma la serie con `serie_rendimiento_anual` en la moneda de
-  cotización.
-
-**Cerrado el 2026-11-23, adelantando la etapa 3.** `serie_rendimiento_anual` se había comiteado en la etapa 1 sin
-llamadores, así que era una cuarta copia de la serie: las dos de arriba, el gráfico y `dividends_rendimiento.py`.
-Hoy hay un solo armado, `valoracion_historial(info, datos)` (`AppValuations/valoracion_radar.py`), y lo usan los
-cuatro lugares: la categoría de cartera, la de ex-cartera, el gráfico del Screener y el del popup de cartera.
-`dividends_rendimiento.py` se borró porque nadie lo importaba.
-
-- **El año en curso** es el dividendo de 12 meses del historial sobre el último cierre, en la moneda de cotización.
-- **La media** es la de los años completos. Antes entraba el año en curso, que es justo el valor que se compara.
-- **La categoría** es la de `valoracion()["categoria"]`. Si la traza tiene menos de 3 años completos o el dividendo
-  no es coherente, devuelve `None` y se conserva la categoría vigente.
-- **El gráfico** dibuja la media y la banda de ±10% del voto. Antes dibujaba la media ± un desvío de la serie, una
-  banda que nada usaba.
-
-Medido sobre los 62 símbolos con `encartera` Y o N:
-
-- **9 cambian** entre `I` y `S`:
-  - De `I` a `S`: BABA, CCI, CIG, O, SWK y VALE.
-  - De `S` a `I`: B, GOLD y RELX.
-- 4 conservan la categoría vigente:
-  - ABEV y TIMB, por dividendo incoherente.
-  - NOMD y ABX, por traza corta.
-- **CIG** pasa de `I` a `S`: rinde 7,6% contra una media de 17%. El 70% era el trailing en BRL.
-
-La base se reescribe en la corrida siguiente de cada camino: la cartera en cada ciclo del panel, la ex-cartera por la
-rotación de `categoria_update`.
+- **Un `financialCurrency` vacío se trata como misma moneda.**
+- **El rendimiento por dividendo tiene un solo armado:** `valoracion_historial(info, datos)`
+  (`AppValuations/valoracion_radar.py`), que usan la categoría de cartera y de ex-cartera y los gráficos del Screener y
+  del popup. El año en curso es el dividendo de 12 meses del historial sobre el último cierre; nunca
+  `trailingAnnualDividendRate / precio`.
+- **`forwardPE` y `priceToBook` se usan como vienen** (Decisión 4 del plan): ENIC es el único error de unidad medido.
 
 ---
 
@@ -770,7 +718,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `performa_asset`, `select_performa_inversion`, el gráfico de performance | `20-Proyecto/ref-diaria-performa.md` § "Gráfico de performance" + sección "Diaria y gráfico de performance" en este archivo |
 | `FinanceScreen`, `Class_Finance`, tablas `fin_*` | `20-Proyecto/spec-finanzas.md` (§0: objetivos, etapas, regla de KPIs, mapa de categorías) |
 | `Class_AsesorIA`, `Chatbot` (vistas, `_enviar`) | `20-Proyecto/design-agente-ia.md` § "Asistente de Inversión (Chat)" |
-| `trailingAnnualDividendRate`, `freeCashflow`, `totalDebt`, o cualquier cociente contra `lastPrice`/`marketCap` | sección "Moneda de los datos de Yahoo" en este archivo |
+| `trailingAnnualDividendRate`, `freeCashflow`, `totalDebt`, o cualquier cociente contra `lastPrice`/`marketCap` | sección "Moneda de los datos de Yahoo" en este archivo + `20-Proyecto/plan-valoracion.md` § 0.5 y § 0.6 |
 | `valoracion_radar`, `sync_valoracion_semanal`, `Agente_ValoracionSemanal`, tabla `valoracion_historia` | `20-Proyecto/plan-valoracion.md` (Estado, § 5 y § 9) |
 | `sync_market`, `cleanup_market`, `_motivo_fuera_de_universo`, `dividendo_maduro`, `Agente_CleanupMarket` | sección "Universo de `market`" en este archivo + `20-Proyecto/spec-consenso.md` § "Limpieza" |
 | Cualquier hallazgo de la revisión Opus (H1–H10) | `30-Gestion/resultado-revision-opus-preservation-gainscapture.md` + `30-Gestion/BACKLOG.md` |
