@@ -645,161 +645,30 @@ Reemplazó a `SchemasSQL/mysql_index_analyzer.py`, que ya no está en el repo, y
 
 ---
 
-## Diaria — un símbolo sin precio del día aporta su fila igual (2026-11-11)
+## Diaria y gráfico de performance
 
-**El `costo_base` de `performa_inversion` no bajaba por ventas: bajaba porque faltaban símbolos.**
-Es la **suma de los símbolos que tienen fila en `diaria_performance` ese día**, así que un símbolo que
-no aporta fila se lleva su costo del total. Medido en Stock: el 11-02 y el 11-03 había **28 de 41
-símbolos** y el costo caía de 63.571 a **47.002 — 16.246 USD** que ninguna operación explica.
+Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
 
-`detalle_book` tenía **dos salidas** que descartaban el símbolo completo, y las dos están antes de la
-rama por categoría, así que valen para los cuatro vehículos:
-
-| Salida | Cuándo se dispara |
-|---|---|
-| cuarentena (`cache_health.quarantine`, 24 h) | el símbolo acumuló purgas de caché — no usar un precio corrupto es correcto |
-| `datos is None or datos.empty` | Yahoo no devuelve nada para la ventana pedida |
-
-**Arreglar sólo la cuarentena dejaba la mitad del agujero abierto.** Hoy las dos registran el símbolo
-en `pendientes` y `carry_forward()` le escribe su fila al cierre del recorrido: **cantidad y costo del
-booktrading, el último `AdjClose` conocido de `diaria_performance`, `gyp_dia` 0**. Las fechas son las
-que escribieron los símbolos sanos (`fechas_escritas`), filtradas a las **posteriores** a la última
-fila del símbolo — los huecos interiores son trabajo de una reconstrucción, no de la corrida diaria.
-
-**El costo declarado es que ese día el símbolo queda planchado** (retorno 0). Es mucho más barato que
-borrarle 16.246 USD al `costo_base`, que es el número contra el que se lee el histórico.
-
-**La fila del deslistado no se duplica:** el camino de descarga vacía registra el pendiente sólo si
-`sym_hasta == f_hasta`; la rama `sym_hasta != f_hasta` sigue escribiendo su `-1.0` de pérdida total.
-**Y si todos los símbolos están en cuarentena no se escribe nada** — sin un símbolo sano no hay forma
-de saber qué días fueron de mercado.
-
-**El comentario del código decía que `Agente_PerformaValidator` repara el hueco. No lo repara:**
-loguea y llama `CacheHut.add_bypass(sym)`, **no escribe ninguna fila**, y `diaria_app` no reconstruye
-hacia atrás. Ese comentario es lo que hizo que el defecto pasara sin verse.
-
-Medido tras reconstruir octubre y noviembre (`AppTest/run_rebuild_diaria_cartera.py --desde
-2026-10-01`): **41 símbolos todos los días** y el costo continuo. El caso en vivo fue **PBR**, en
-cuarentena desde 0,6 h antes de la corrida: aportó sus **29 filas** con su último cierre (20,87) en
-vez de desaparecer del 10-01 al 11-10.
-
-**Punto de atención — el valor queda congelado mientras la cuarentena se renueve.** El costo es
-correcto, el `value` no se mueve. A PBR la renueva `Agente_PerformaValidator` por un `ratio=2.44x`
-que sus propios números no dan (22 unidades a 20,87 contra 431,59 de costo da 1,06), así que el 2,44
-viene de otra fila. Frente aparte — `AppTest/diag_performa_cuarentena.py`.
-
-### El validador compara precio, no valor (2026-11-15)
-
-**`performa_inversion` de Stock quedó congelada en el 11-06 por una compra, no por un dato roto.**
-`validate_performa` marcaba como precio corrupto todo `value / value_ayer` fuera de `[0,1 ; 2,0]`. El
-09-11 se compraron 14 LUNR (18 → 32 unidades) y el valor pasó de 188,46 a 385,28: **ratio 2,04 con el
-precio sano** (12,04 / 10,47 = 1,15).
-
-El lazo no tenía salida porque el dato siempre volvía igual: la diaria reescribía LUNR, el validador
-lo borraba a la hora, **borraba `performa_inversion` de Stock desde el 09-11** y devolvía
-`diaria_Stock` al 08-11. A las 3 purgas, cuarentena de 24 h; al vencer, de nuevo.
-
-Hoy las tres detecciones dividen por `cantidad`: valor y extremas de Crypto comparan
-`value / cantidad`, y el costo compara `costo_base / cantidad`. Medido sobre el último año, las
-detecciones bajan en Stock de 17 a 5 (valor) y de 9 a 3 (costo); en Crypto de 3 a 0 y en BotCrypto de
-61 a 0 — eran operaciones, no precios.
-
-**Punto de atención — el chequeo de `costo_base` sobre `performa_inversion` sigue por total.** Es el
-agregado del vehículo y no tiene cantidad que dividir; solo dispararía si una operación duplica el
-costo de toda la cartera. Y la purga sigue sin dejar línea en ningún log: el caso se reconstruyó desde
-`cache_health` y `booktrading`.
-
-**Corregido el 2026-11-20 — el costo por unidad tampoco es estable en un día con operación.** Dividir por
-`cantidad` arregló la compra pero no la venta: una venta consume lotes y el costo medio de lo que queda
-cambia de verdad. FIRY vendió 105 de 112 el 11-18 y le quedaron los 7 lotes de 2021-22: **15,45 → 96,96
-por acción, ratio 6,28**, el mismo costo que reporta IB. Fue el mismo lazo de arriba —purga, cuarentena,
-`performa_inversion` de Stock cortada en el 11-18— y además, en cuarentena, `carry_forward` le escribió
-`gyp_dia` 0: **la ganancia realizada de la venta (380,37 USD) no aparecía en la diaria**.
-
-Hoy el chequeo de costo compara **solo días en que la cantidad no cambió** (`LAG(cantidad)`): con la
-cantidad quieta, un costo unitario que salta 2x sí es un dato roto. Medido sobre el último año en Stock:
-las 4 detecciones eran todas cambios de cantidad —el split inverso de TLRY (780 → 78), WKHS y dos ventas
-de FIRY— y con el filtro quedan **0**. Crypto y BotCrypto ya estaban en 0.
-
-**Punto de atención — sigue abierto que un símbolo en cuarentena el día de una venta pierde su
-`gprealizadas`:** `carry_forward` escribe `gyp_dia` 0 por diseño. Con este arreglo FIRY no entra en
-cuarentena, pero el agujero existe para cualquier otra causa de cuarentena.
-
-### Un hueco interior no lo rellena nadie: el validador lo reporta y no purga (2026-11-25)
-
-**`performa_inversion` de Stock quedó cortada en el 11-13 durante 11 días, y esta vez no hubo ningún precio
-roto.** `validate_performa` encontraba huecos interiores en la diaria: PHYS y TLT el 11-16 y el 11-17, y CRNT y
-FMC el 11-23. Ante un hueco hacía lo mismo que ante un precio corrupto: cada hora borraba la performa de Stock
-desde el 11-16 y retrocedía `diaria_Stock`. `schedule_diario`, cada 3 horas, la volvía a escribir, y a la hora
-siguiente el validador la borraba otra vez.
-
-**Revertido: el código decía que el retroceso del schedule regeneraba el hueco, y no es así.**
-`read_csv_insert_diaria` y `carry_forward` escriben solo fechas posteriores a la última fila del símbolo, así que
-un hueco interior no se rellena nunca. Hoy un hueco:
-
-- no borra la performa ni retrocede el schedule;
-- no suma purgas para la cuarentena;
-- se loguea a ERROR en el log del agente, con el comando que lo repara:
+- **Un símbolo sin precio del día aporta su fila igual.** El `costo_base` de `performa_inversion` es la suma de los
+  símbolos con fila en `diaria_performance` ese día: el que falta se lleva su costo. Las dos salidas de
+  `detalle_book`, la cuarentena y la descarga vacía, registran el símbolo en `pendientes`, y `carry_forward()` le
+  escribe la fila con la cantidad y el costo del libro, el último `AdjClose` conocido y `gyp_dia` 0. Escribe solo
+  fechas posteriores a su última fila, y nada si todos los símbolos están en cuarentena.
+- **El validador compara precio, no valor.** `validate_performa` divide por `cantidad`, y el chequeo de costo compara
+  solo días en que la cantidad no cambió (`LAG(cantidad)`): una compra o una venta mueven de verdad el valor y el
+  costo medio.
+- **Un hueco interior no lo rellena nadie.** La diaria escribe solo fechas posteriores a la última fila del símbolo.
+  Ante un hueco el validador no purga: lo loguea a ERROR con el comando que lo repara,
   `AppTest/run_rebuild_diaria_cartera.py --desde <fecha>`.
-
-**El hueco lo abría la consulta `diaria_app`.** La diaria del día D se escribe en D+2: `f_hasta` es ayer y el
-`end` de `yf.download` es exclusivo. La consulta tomaba el último movimiento de cada símbolo y los del mes, así
-que una compra del día D arrancaba el símbolo en D. El día D-1 todavía no estaba escrito y quedaba como hueco
-interior. Hoy la consulta agrega, para cada símbolo con posición, **el movimiento vigente en su última fila de la
-diaria y todos los posteriores**. Un símbolo sin diaria no cambia.
-
-**El mismo cambio cierra unidades fantasma.** El filtro de la consulta suma la fila de la posición con la del
-movimiento cuando las dos tienen la misma `fechahora`. Una venta mayor que lo que queda da una suma ≤ 0, y pasados
-10 días se descartaba. Si el símbolo tenía otra compra en el mes, arrancaba en esa compra y la diaria escribía la
-cantidad previa a la venta:
-
-- **SANT0001 / Super Ahorro Plus**: 1.407,12 unidades del 11-12 al 11-24 contra las 0,0075 que quedaron tras la
-  venta del 11-03.
-- **FIRY** habría entrado con 112 unidades en vez de 7 desde el 11-28: la venta del 11-18 deja 7 y el mes tiene
-  las compras del 11-04 y el 11-16.
-
-Medido con la función real contra la consulta vieja, en las 5 cuentas:
-
-- **U4214563**: los 46 símbolos se mantienen. Solo cambia el arranque de GOEVQ, que es inocuo porque está
-  deslistado y va por la rama de stock 0.
-- **SANT0001**: Super Ahorro Plus suma la venta del 11-03.
-- **Las demás cuentas**: sin cambios.
-
-**Punto de atención: la suma del filtro sigue ahí.** Si la única fila del mes de un símbolo es esa venta, el
-símbolo sale entero de la consulta hasta que cambia el mes, y su costo desaparece del `costo_base`. No se
-corrigió: va al BACKLOG.
-
-**La reconstrucción escribía el día de la corrida.** `detalle_book` no recortaba el libro, y con `accion="cartera"`
-—el camino de `AppTest/run_rebuild_diaria_cartera.py` y de `Batch_reproceso_insert_performan.py`— recibe el libro
-entero. Una compra del mismo día abría una fila de hoy: tras la reconstrucción del 11-25, CHPT y WKHS quedaron con
-fila del 11-25, y la diaria siguiente no les habría escrito el 11-24, porque escribe solo fechas posteriores a la
-última fila. Las dos filas se borraron a mano. Importa porque es el comando que recomienda el ERROR del validador.
-Hoy `detalle_book` descarta los movimientos posteriores a `f_hasta`. En `diaria_app` no cambia nada, porque la
-consulta ya recorta.
-
-## Gráfico de performance — la fuente es `performa_inversion`, no un recálculo (2026-11-11)
-
-**Reversión de `9986292` (2026-03-08), que cambió la fuente sin declarar motivo.** Ese commit hizo
-que la rama Stock/Crypto de `performa_asset` recalculara la serie leyendo `diaria_performance` fila
-por fila en vez de leer `performa_inversion`, la tabla que ya guarda el cierre diario del vehículo.
-
-Dos consecuencias, las dos del mismo tipo: **el gráfico dejaba de ser un espejo de la tabla.**
-Dibujaba días que `performa_inversion` no tenía —porque los recalculaba al vuelo— y, al revés, una
-tabla congelada **no se veía**: el gráfico seguía saliendo lindo mientras la serie persistida estaba
-detenida. Es justo lo que tapó los huecos de cobertura que arregla la sección anterior.
-
-Hoy lee `select_performa_inversion(account, vehiculo)`, agrupa por `fechaclose` y arma
-`value Portafolio = value + dividends + gyp_dia` —el mismo agregado que `crea_dataframe_diaria`, el
-valor del día incluye lo devengado, no sólo el valor de mercado—. El TWR real sigue igual
-(`select_bbva_ars_cashflows`, saltos de `|daily_twr| > 0,50` anulados).
-
-**El índice también sale de la tabla.** `cum_index` se deriva de `p_referencia`, que ya está
-persistida, en vez de `crea_dataframe_index`: el gráfico **ya no depende de una descarga de Yahoo
-para dibujarse**.
-
-`select_performa_inversion` sumó `gyp_dia, dividends` **al final** del SELECT a propósito:
-`calcular_tir` lee ese mismo resultado **por nombre de columna**, así que agregar al final no mueve
-nada de lo que ya leía.
+- **La diaria del día D se escribe en D+2.** `diaria_app` toma, para cada símbolo con posición, el movimiento vigente
+  en su última fila de la diaria y todos los posteriores. `detalle_book` descarta los movimientos posteriores a
+  `f_hasta`, así que una reconstrucción no escribe el día de la corrida.
+- **El gráfico de performance es espejo de `performa_inversion`**, nunca un recálculo desde `diaria_performance`.
+  `performa_asset` lee `select_performa_inversion(account, vehiculo)` y arma `value + dividends + gyp_dia`. El índice
+  sale de `p_referencia`, sin descarga de Yahoo.
+- **Abierto:** un símbolo en cuarentena el día de una venta pierde su `gprealizadas`, porque `carry_forward` escribe
+  `gyp_dia` 0, y su valor queda congelado mientras la cuarentena se renueve. La suma del filtro de `diaria_app` está
+  en el BACKLOG 114.
 
 ---
 
@@ -897,8 +766,8 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `load_target_prices`, `api_vehiculo_iteractive`, columna Objetivo | `20-Proyecto/ref-precio-objetivo.md` + sección "Precio objetivo" en este archivo |
 | `update_symbol_en_positions`, `procesa_stock`, `dividendo_yfinance`, `ib_offline_sync`, el dGyP y el dividendo del panel | `inversion.dgyp` en "Columnas con semántica propia" + `20-Proyecto/ref-bd-columnas.md` § `inversion.dgyp` |
 | `sync_objetivo_cartera`, `Agente_ObjetivoCrypto`, `otros_activos.objetivo` | `20-Proyecto/ref-precio-objetivo.md` § Crypto + sección "Precio objetivo" en este archivo |
-| `detalle_book`, `carry_forward`, la cuarentena de la diaria | sección "Diaria — un símbolo sin precio del día aporta su fila igual" en este archivo |
-| `performa_asset`, `select_performa_inversion`, el gráfico de performance | sección "Gráfico de performance — la fuente es `performa_inversion`" en este archivo |
+| `detalle_book`, `carry_forward`, `diaria_app`, `validate_performa`, la cuarentena de la diaria | `20-Proyecto/ref-diaria-performa.md` + sección "Diaria y gráfico de performance" en este archivo |
+| `performa_asset`, `select_performa_inversion`, el gráfico de performance | `20-Proyecto/ref-diaria-performa.md` § "Gráfico de performance" + sección "Diaria y gráfico de performance" en este archivo |
 | `FinanceScreen`, `Class_Finance`, tablas `fin_*` | `20-Proyecto/spec-finanzas.md` (§0: objetivos, etapas, regla de KPIs, mapa de categorías) |
 | `Class_AsesorIA`, `Chatbot` (vistas, `_enviar`) | `20-Proyecto/design-agente-ia.md` § "Asistente de Inversión (Chat)" |
 | `trailingAnnualDividendRate`, `freeCashflow`, `totalDebt`, o cualquier cociente contra `lastPrice`/`marketCap` | sección "Moneda de los datos de Yahoo" en este archivo |
