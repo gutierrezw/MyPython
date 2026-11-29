@@ -184,26 +184,14 @@ BACKLOG 110.
 
 ## Panel Debugging — Class_SystemStatus.py
 
-El tab "Debugging" en `self.debugging` debe ser **siempre interactivo**: el usuario puede cambiar niveles de logger en tiempo real desde la UI sin reiniciar la app.
-
-Patrón implementado en `debugging_system()`:
-
-| Acción | Comportamiento |
-|--------|----------------|
-| Doble-click en fila | Toggle rápido WARNING ↔ ERROR |
-| Clic derecho | Menú completo: DEBUG / INFO / WARNING / ERROR / CRITICAL |
-| Botón "Reset All → WARNING" | Regresa todos los loggers a WARNING |
-
-- Colores por nivel: DEBUG=azul, INFO=verde, WARNING=naranja, ERROR=rojo, CRITICAL=rojo oscuro
-- Los cambios se aplican a `DataHub.logger[key].setLevel(...)` en tiempo real
-- La fuente de verdad es siempre `DataHub.logger` (dict registrado en `Class_debugging.py`)
-
-**Persistencia entre sesiones:**
-- Cada cambio de nivel llama `_save_levels()` → escribe `tmp/logger_levels.json` con `write_json_tmp`
-- `Debugging.__init__()` llama `_apply_saved_levels()` al final → lee el JSON y sobreescribe defaults
-- Si el JSON no existe (primera vez) → `read_json_tmp` devuelve `{}` y se usan los defaults sin error
-
-**Objetivo de uso:** elevar loggers ruidosos a ERROR para que no ensucien el log rotativo; bajar a DEBUG para diagnóstico puntual.
+- **El tab Debugging (`debugging_system()`) cambia el nivel de cualquier logger en vivo, sin reiniciar la app.**
+  Doble clic alterna WARNING ↔ ERROR, el clic derecho ofrece los cinco niveles y "Reset All → WARNING" vuelve todos
+  a WARNING. Sirve para subir a ERROR un logger ruidoso y bajar a DEBUG uno que se está diagnosticando.
+- **La fuente de verdad es `DataHub.logger`**, el dict que arma `Class_debugging.py`: el panel lista sus claves y
+  aplica el nivel sobre ese logger.
+- **El nivel elegido sobrevive al reinicio.** Cada cambio se guarda en la clave `logger_levels` de
+  `tmp/ui_state.json`, y `Debugging.__init__()` la aplica al final, sobre los defaults. Sin la clave quedan los
+  defaults. Hasta el 2026-07-10 se guardaba en `tmp/logger_levels.json`.
 
 ## Patrón para agregar un nuevo agente
 
