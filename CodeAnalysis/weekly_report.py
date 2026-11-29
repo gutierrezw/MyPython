@@ -1,284 +1,306 @@
 """
-Reporte semanal de métricas de código — AppOO
-Ejecutar manualmente cada lunes o cuando se quiera un snapshot.
+Métricas de código de AppOO — una fila por commit en la tabla app_metrics.
+
+Mide un commit, no la carpeta: `git archive` extrae sus .py a una carpeta temporal, así que la copia de trabajo
+sin comitear, los worktrees de .claude/ y los archivos sin versionar no entran. AppTest/ queda afuera.
+radon y vulture corren por subprocess con el Python que ejecuta este script (el .venv).
 
 Uso:
-    python weekly_report.py
+    python weekly_report.py                    mide HEAD y lo guarda
+    python weekly_report.py --commit SHA       mide un commit anterior: así se carga la serie
+    python weekly_report.py --sin-guardar      mide y muestra, sin escribir en la BD
 
-Genera:
-    reports/YYYY-WNN_metrics.json   — datos estructurados (para comparar)
-    reports/YYYY-WNN_report.txt     — reporte legible
-    reports/latest_report.txt       — siempre apunta al último
+Un commit ya medido se reescribe. Si radon o vulture fallan, no se guarda nada.
 """
 
+import argparse
 import ast
-import glob
+import difflib
+import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
-from datetime import date, datetime
+import tarfile
+import tempfile
+from collections import defaultdict
+from itertools import combinations
 
-# ---------------------------------------------------------------------------
-# Configuración
-# ---------------------------------------------------------------------------
-APP_DIR = os.path.join(os.path.dirname(__file__), "..", "AppOO")
-REPORTS_DIR = os.path.join(os.path.dirname(__file__), "reports")
-EXCLUDE_DIRS = {".idea", "__pycache__", ".git", "venv", ".venv", "AppTest"}
-
-os.makedirs(REPORTS_DIR, exist_ok=True)
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+APP_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "AppOO"))
+REPO_DIR = os.path.dirname(APP_DIR)
+sys.path.insert(0, APP_DIR)
+from Modulos_Mysql import BDsystem  # noqa: E402
 
 
-def _week_label() -> str:
-    """Retorna etiqueta tipo 2026-W12."""
-    today = date.today()
-    return f"{today.year}-W{today.isocalendar()[1]:02d}"
+MIN_LINEAS_DUP = 8
+SIMILITUD_CASI = 0.75
+_ENV_UTF8 = dict(os.environ, PYTHONIOENCODING="utf-8")
+_VULTURE = {
+    "unused import": "vulture_imports",
+    "unused function": "vulture_funciones",
+    "unused method": "vulture_funciones",
+    "unused property": "vulture_funciones",
+    "unused class": "vulture_clases",
+    "unused attribute": "vulture_atributos",
+    "unreachable code": "vulture_inalcanzable",
+    "unsatisfiable": "vulture_inalcanzable",
+    "redundant if": "vulture_inalcanzable",
+}
+_RESUMEN = (
+    ("archivos", "Archivos"),
+    ("lineas", "Líneas"),
+    ("clases", "Clases"),
+    ("funciones", "Funciones"),
+    ("func_100", "Funciones > 100 líneas"),
+    ("func_200", "Funciones > 200 líneas"),
+    ("cc_promedio", "Complejidad promedio"),
+    ("cc_d", "radon D"),
+    ("cc_e", "radon E"),
+    ("cc_f", "radon F"),
+    ("dup_lineas", "Duplicación exacta (líneas)"),
+    ("rep_copia", "Nombres: copia exacta"),
+    ("rep_casi", "Nombres: casi copia"),
+    ("vulture_funciones", "vulture: funciones"),
+    ("vulture_total", "vulture: total"),
+)
 
 
-def _collect_py_files() -> list:
-    """Recorre APP_DIR recursivamente y retorna todos los .py excluyendo directorios ignorados."""
-    result = []
-    for root, dirs, files in os.walk(APP_DIR):
-        dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
-        for fname in files:
-            if fname.endswith(".py"):
-                result.append(os.path.join(root, fname))
-    return sorted(result)
-
-
-def _scan_files() -> dict:
-    """Escanea archivos .py y retorna métricas por archivo."""
-    results = {}
-    for filepath in _collect_py_files():
-        rel = os.path.relpath(filepath, APP_DIR)
-        try:
-            src = open(filepath, encoding="utf-8", errors="ignore").read()
-            lines = src.count("\n")
-            tree = ast.parse(src)
-            classes = sum(1 for n in ast.walk(tree) if isinstance(n, ast.ClassDef))
-            methods = sum(1 for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))
-            results[rel] = {"lines": lines, "classes": classes, "methods": methods}
-        except Exception as e:
-            results[rel] = {"lines": 0, "classes": 0, "methods": 0, "error": str(e)}
-    return results
-
-
-def _totals(files: dict) -> dict:
-    return {
-        "lines": sum(f["lines"] for f in files.values()),
-        "classes": sum(f["classes"] for f in files.values()),
-        "methods": sum(f["methods"] for f in files.values()),
-        "files": len(files),
+def medir(commit: str = "HEAD") -> dict:
+    """Mide el commit y devuelve la fila de app_metrics. Lanza CalledProcessError si git, radon o vulture fallan."""
+    sha = _git("rev-parse", commit)
+    fecha = _git("show", "-s", "--format=%cd", "--date=format-local:%Y-%m-%d %H:%M:%S", sha)
+    with tempfile.TemporaryDirectory(prefix="app_metrics_") as tmp:
+        raiz = _extraer(sha, tmp)
+        archivos, funciones, cuerpos, metodos = _scan(raiz)
+        bloques, errores_radon = _radon(raiz)
+        hallazgos, errores_vulture = _vulture(raiz)
+    largas = sorted((f for f in funciones if f[0] > 100), reverse=True)
+    duplicados = sorted((v for v in cuerpos.values() if len(v) > 1), key=lambda v: -(len(v) - 1) * v[0][0])
+    repetidos = _repetidos(metodos)
+    peores = sorted((b for b in bloques if b["rank"] in "DEF"), key=lambda b: -b["complexity"])
+    fila = {
+        "commit_sha": sha,
+        "fecha_codigo": fecha,
+        "archivos": len(archivos),
+        "lineas": sum(a["lineas"] for a in archivos.values()),
+        "clases": sum(a["clases"] for a in archivos.values()),
+        "funciones": len(funciones),
+        "func_100": len(largas),
+        "func_200": sum(1 for f in largas if f[0] > 200),
+        "lineas_func_100": sum(f[0] for f in largas),
+        "cc_promedio": round(sum(b["complexity"] for b in bloques) / len(bloques), 2) if bloques else None,
+        "cc_d": sum(1 for b in peores if b["rank"] == "D"),
+        "cc_e": sum(1 for b in peores if b["rank"] == "E"),
+        "cc_f": sum(1 for b in peores if b["rank"] == "F"),
+        "dup_grupos": len(duplicados),
+        "dup_copias": sum(len(v) - 1 for v in duplicados),
+        "dup_lineas": sum((len(v) - 1) * v[0][0] for v in duplicados),
+        **{f"rep_{k}": len(v) for k, v in repetidos.items()},
+        **_contar_vulture(hallazgos),
     }
-
-
-def _run_vulture() -> list:
-    """Ejecuta vulture y retorna lista de hallazgos."""
-    exclude_patterns = ",".join(EXCLUDE_DIRS)
-    try:
-        r = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "vulture",
-                APP_DIR,
-                "--min-confidence",
-                "80",
-                "--exclude",
-                exclude_patterns,
+    fila["detalle"] = json.dumps(
+        {
+            "versiones": {h: _version(h) for h in ("radon", "vulture")},
+            "archivos": archivos,
+            "func_100": [{"lineas": n, "funcion": u} for n, u in largas],
+            "radon_def": [
+                {
+                    "rank": b["rank"],
+                    "cc": b["complexity"],
+                    "bloque": f"{b['archivo']}:{b['lineno']} "
+                    + (f"{b['classname']}." if b.get("classname") else "")
+                    + b["name"],
+                }
+                for b in peores
             ],
-            capture_output=True,
-            text=True,
-            timeout=180,
-        )
-        lines = [l.strip() for l in r.stdout.splitlines() if l.strip()]
-        return lines
-    except subprocess.TimeoutExpired:
-        return ["ERROR ejecutando vulture: timeout (>180s)"]
-    except Exception as e:
-        return [f"ERROR ejecutando vulture: {e}"]
+            "duplicados": [{"lineas": v[0][0], "copias": [u for _, u in v]} for v in duplicados],
+            "repetidos": repetidos,
+            "vulture": hallazgos,
+            "errores": {"radon": errores_radon, "vulture": errores_vulture},
+        },
+        ensure_ascii=False,
+    )
+    return fila
 
 
-def _git_stats_week() -> dict:
-    """Estadísticas git de los últimos 7 días."""
+def main():
+    def num(v) -> str:
+        texto = f"{v:,.2f}" if isinstance(v, float) else f"{v:,}"
+        return texto.replace(",", "_").replace(".", ",").replace("_", ".")
+
+    parser = argparse.ArgumentParser(description="Mide un commit de AppOO y lo guarda en app_metrics.")
+    parser.add_argument("--commit", default="HEAD", help="commit a medir (por defecto HEAD)")
+    parser.add_argument("--sin-guardar", action="store_true", help="mide y muestra, sin escribir en la BD")
+    args = parser.parse_args()
+
+    with open(os.path.join(APP_DIR, "profiles", "main.json"), encoding="utf-8") as f:
+        BDsystem.configure(json.load(f)["db"])
     try:
-        log = subprocess.run(
-            ["git", "log", "--oneline", "--since=7 days ago"],
-            capture_output=True,
-            text=True,
-            cwd=APP_DIR,
-        ).stdout.strip()
-        commits = [l for l in log.splitlines() if l]
+        fila = medir(args.commit)
+    except subprocess.CalledProcessError as e:
+        salida = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, bytes) else e.stderr
+        sys.exit(f"No se midió: {' '.join(map(str, e.cmd[:4]))} terminó con {e.returncode}\n{salida}")
 
-        stat = subprocess.run(
-            ["git", "diff", "--stat", "HEAD~" + str(max(len(commits), 1)), "HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=APP_DIR,
-        ).stdout.strip()
+    anterior = BDsystem.select_app_metrics_anterior(fila["fecha_codigo"])
+    print(f"Commit {fila['commit_sha'][:7]} del {fila['fecha_codigo']}")
+    if anterior:
+        print(f"Contra {anterior['commit_sha'][:7]} del {anterior['fecha_codigo']}")
+    for col, etiqueta in _RESUMEN:
+        valor, previo = fila[col], anterior.get(col)
+        delta = ""
+        if valor is not None and previo is not None:
+            d = round(valor - previo, 2)
+            delta = "  (=)" if d == 0 else f"  ({'+' if d > 0 else ''}{num(d)})"
+        print(f"  {etiqueta:<28}{num(valor) if valor is not None else '—':>10}{delta}")
 
-        last_line = stat.splitlines()[-1] if stat else ""
-        return {
-            "commits": len(commits),
-            "commit_list": commits,
-            "diff_summary": last_line,
-        }
-    except Exception as e:
-        return {"commits": 0, "commit_list": [], "diff_summary": str(e)}
-
-
-def _load_previous() -> dict | None:
-    """Carga el JSON del reporte anterior (si existe)."""
-    jsons = sorted(glob.glob(os.path.join(REPORTS_DIR, "*_metrics.json")))
-    week = _week_label()
-    # Excluir el de la semana actual si ya existiera
-    prev = [f for f in jsons if week not in os.path.basename(f)]
-    if not prev:
-        return None
-    with open(prev[-1]) as f:
-        return json.load(f)
+    if args.sin_guardar:
+        print("Sin guardar (--sin-guardar).")
+    elif BDsystem.upsert_app_metrics(fila):
+        print("Guardado en app_metrics.")
+    else:
+        sys.exit("No se guardó: el error de MySQL está arriba.")
 
 
-def _delta(current: int, previous: int | None) -> str:
-    if previous is None:
-        return ""
-    diff = current - previous
-    if diff == 0:
-        return "  (=)"
-    return f"  ({'+' if diff > 0 else ''}{diff:,})"
+def _git(*args, binario: bool = False):
+    r = subprocess.run(["git", *args], cwd=REPO_DIR, capture_output=True, check=True)
+    return r.stdout if binario else r.stdout.decode("utf-8").strip()
 
 
-# ---------------------------------------------------------------------------
-# Generar reporte
-# ---------------------------------------------------------------------------
+def _extraer(sha: str, destino: str) -> str:
+    """Extrae los .py de AppOO del commit, sin AppTest/, y devuelve la carpeta AppOO extraída."""
+    tar = _git("archive", "--format=tar", sha, "--", ":(glob)AppOO/**/*.py", binario=True)
+    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+        miembros = [m for m in t.getmembers() if m.isfile() and not m.name.startswith("AppOO/AppTest/")]
+        t.extractall(destino, members=miembros, filter="data")
+    return os.path.join(destino, "AppOO")
 
 
-def generate():
-    week = _week_label()
-    now = datetime.now().strftime("%Y-%m-%d %H:%M")
-    files = _scan_files()
-    totals = _totals(files)
-    vulture_hits = _run_vulture()
-    git = _git_stats_week()
-    prev = _load_previous()
-    prev_t = prev["totals"] if prev else None
+def _scan(raiz: str) -> tuple:
+    """Métricas por archivo, funciones con su largo, cuerpos de 8+ líneas por hash y métodos por nombre."""
+    archivos, funciones = {}, []
+    cuerpos, metodos = defaultdict(list), defaultdict(list)
+    for base, _, nombres in os.walk(raiz):
+        for nombre in nombres:
+            ruta = os.path.join(base, nombre)
+            rel = os.path.relpath(ruta, raiz).replace(os.sep, "/")
+            with open(ruta, encoding="utf-8-sig", errors="ignore") as f:
+                src = f.read()
+            try:
+                arbol = ast.parse(src)
+            except (SyntaxError, ValueError) as e:
+                archivos[rel] = {"lineas": src.count("\n"), "clases": 0, "funciones": 0, "error": str(e)}
+                continue
+            nodos = list(ast.walk(arbol))
+            defs = [n for n in nodos if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            clases = [n for n in nodos if isinstance(n, ast.ClassDef)]
+            archivos[rel] = {"lineas": src.count("\n"), "clases": len(clases), "funciones": len(defs)}
+            for d in defs:
+                largo = d.end_lineno - d.lineno + 1
+                ubic = f"{rel}:{d.lineno} {d.name}"
+                funciones.append((largo, ubic))
+                if largo >= MIN_LINEAS_DUP:
+                    cuerpo = ast.dump(ast.Module(body=d.body, type_ignores=[]), annotate_fields=False)
+                    cuerpos[hashlib.md5(cuerpo.encode()).hexdigest()].append((largo, ubic))
+            for c in clases:
+                bases = [ast.unparse(b) for b in c.bases]
+                for h in c.body:
+                    if isinstance(h, (ast.FunctionDef, ast.AsyncFunctionDef)) and not h.name.startswith("__"):
+                        metodos[h.name].append({
+                            "clase": f"{rel}:{h.lineno} {c.name}",
+                            "archivo": rel,
+                            "nombre_clase": c.name,
+                            "bases": bases,
+                            "lineas": h.end_lineno - h.lineno + 1,
+                            "cuerpo": ast.unparse(ast.Module(body=h.body, type_ignores=[])),
+                        })
+    return dict(sorted(archivos.items())), funciones, cuerpos, metodos
 
-    # --- JSON ---
-    data = {
-        "week": week,
-        "date": now,
-        "totals": totals,
-        "files": files,
-        "vulture": vulture_hits,
-        "git": git,
-    }
-    json_path = os.path.join(REPORTS_DIR, f"{week}_metrics.json")
-    with open(json_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
 
-    # --- Texto legible ---
-    sep = "─" * 72
-    lines_out = []
-    a = lines_out.append
+def _repetidos(metodos: dict) -> dict:
+    """Nombres de método definidos en más de una clase, en cuatro grupos: copia exacta, casi copia (75 % igual o
+    más), override (una clase del grupo hereda de otra) y mismo nombre con lógica distinta."""
+    grupos = {"copia": [], "casi": [], "override": [], "distinta": []}
+    for nombre, lista in sorted(metodos.items()):
+        if len({(m["archivo"], m["nombre_clase"]) for m in lista}) < 2:
+            continue
+        clases = {m["nombre_clase"] for m in lista}
+        similitud = max(
+            difflib.SequenceMatcher(None, x["cuerpo"], y["cuerpo"]).ratio() for x, y in combinations(lista, 2)
+        )
+        if any(b in clases for m in lista for b in m["bases"]):
+            grupo = "override"
+        elif similitud >= 0.999:
+            grupo = "copia"
+        elif similitud >= SIMILITUD_CASI:
+            grupo = "casi"
+        else:
+            grupo = "distinta"
+        grupos[grupo].append({
+            "nombre": nombre,
+            "lineas": sum(m["lineas"] for m in lista),
+            "similitud": round(similitud, 2),
+            "clases": [m["clase"] for m in lista],
+        })
+    return grupos
 
-    a(f"{'=' * 72}")
-    a(f"  REPORTE SEMANAL — AppOO   {week}   generado: {now}")
-    a(f"{'=' * 72}")
-    a("")
 
-    # Totales
-    a("TOTALES")
-    a(sep)
-    a(f"  Archivos  : {totals['files']:>6,}{_delta(totals['files'],   prev_t['files']   if prev_t else None)}")
-    a(f"  Líneas    : {totals['lines']:>6,}{_delta(totals['lines'],   prev_t['lines']   if prev_t else None)}")
-    a(f"  Clases    : {totals['classes']:>6,}{_delta(totals['classes'], prev_t['classes'] if prev_t else None)}")
-    a(f"  Métodos   : {totals['methods']:>6,}{_delta(totals['methods'], prev_t['methods'] if prev_t else None)}")
-    a("")
+def _radon(raiz: str) -> tuple:
+    """Bloques de `radon cc` (funciones, métodos y clases, sin closures) y los archivos que radon no pudo leer."""
+    r = subprocess.run(
+        [sys.executable, "-m", "radon", "cc", "-j", "."],
+        cwd=raiz, capture_output=True, check=True, env=_ENV_UTF8, timeout=300,
+    )
+    bloques, errores = [], {}
+    for archivo, lista in json.loads(r.stdout.decode("utf-8")).items():
+        rel = os.path.normpath(archivo).replace(os.sep, "/")
+        if isinstance(lista, list):
+            bloques += [dict(b, archivo=rel) for b in lista]
+        else:
+            errores[rel] = lista.get("error", str(lista))
+    return bloques, errores
 
-    # Top 10 archivos por líneas
-    a("TOP 10 ARCHIVOS POR LÍNEAS")
-    a(sep)
-    top10 = sorted(files.items(), key=lambda x: x[1]["lines"], reverse=True)[:10]
-    for name, m in top10:
-        a(f"  {name:<50}  {m['lines']:>6,} líneas  {m['classes']:>2} cls  {m['methods']:>4} mét")
-    a("")
 
-    # Git
-    a("ACTIVIDAD GIT (últimos 7 días)")
-    a(sep)
-    a(f"  Commits   : {git['commits']}")
-    a(f"  Resumen   : {git['diff_summary']}")
-    for c in git["commit_list"][:10]:
-        a(f"    · {c}")
-    a("")
+def _vulture(raiz: str) -> tuple:
+    """Hallazgos de vulture con confianza 60 o más. Con 80 no informa funciones, métodos, clases ni variables."""
+    def lineas(salida: bytes) -> list:
+        # vulture informa la ruta absoluta de la carpeta temporal: se deja relativa a AppOO
+        texto = salida.decode("utf-8", "replace").replace("\\", "/")
+        return [linea.strip().split(marca, 1)[-1] for linea in texto.splitlines() if linea.strip()]
 
-    # Vulture
-    dead_imports = [v for v in vulture_hits if "unused import" in v]
-    dead_vars = [v for v in vulture_hits if "unused variable" in v]
-    dead_code = [v for v in vulture_hits if "unreachable code" in v]
-    dead_methods = [v for v in vulture_hits if "unused method" in v or "unused function" in v]
+    marca = os.path.basename(os.path.dirname(raiz)) + "/AppOO/"
+    r = subprocess.run(
+        [sys.executable, "-m", "vulture", ".", "--min-confidence", "60"],
+        cwd=raiz, capture_output=True, env=_ENV_UTF8, timeout=300,
+    )
+    # 0 sin hallazgos, 3 con hallazgos, 1 algún archivo no se pudo leer (el resto sí se analiza)
+    if r.returncode not in (0, 1, 3):
+        raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
+    return lineas(r.stdout), lineas(r.stderr)
 
-    a("CÓDIGO MUERTO — vulture (≥80% confianza)")
-    a(sep)
-    a(f"  Imports no usados : {len(dead_imports):>4}")
-    a(f"  Variables muertas : {len(dead_vars):>4}")
-    a(f"  Código inalcanzable: {len(dead_code):>4}")
-    a(f"  Métodos/funciones : {len(dead_methods):>4}")
-    a(f"  TOTAL hallazgos   : {len(vulture_hits):>4}")
-    a("")
 
-    if dead_methods:
-        a("  Métodos/funciones sin uso:")
-        for v in dead_methods[:20]:
-            a(f"    · {v}")
-        a("")
+def _contar_vulture(hallazgos: list) -> dict:
+    """Cuenta por tipo. Una variable al 100 % es un argumento sin uso; al 60 %, una variable."""
+    cuenta = dict.fromkeys(
+        ("vulture_imports", "vulture_funciones", "vulture_clases", "vulture_variables", "vulture_atributos",
+         "vulture_argumentos", "vulture_inalcanzable"),
+        0,
+    )
+    for h in hallazgos:
+        if "unused variable" in h:
+            cuenta["vulture_argumentos" if "(100% confidence" in h else "vulture_variables"] += 1
+            continue
+        for texto, col in _VULTURE.items():
+            if texto in h:
+                cuenta[col] += 1
+                break
+    return {"vulture_total": len(hallazgos), **cuenta}
 
-    if dead_imports:
-        a("  Imports sin uso (primeros 20):")
-        for v in dead_imports[:20]:
-            a(f"    · {v}")
-        a("")
 
-    # Delta vs semana anterior
-    if prev:
-        a(f"COMPARACIÓN VS SEMANA ANTERIOR ({prev['week']})")
-        a(sep)
-        for key, label in [
-            ("lines", "Líneas"),
-            ("methods", "Métodos"),
-            ("classes", "Clases"),
-        ]:
-            delta = totals[key] - prev_t[key]
-            sign = "+" if delta >= 0 else ""
-            a(f"  {label:<12}: {prev_t[key]:>6,} → {totals[key]:>6,}  ({sign}{delta:,})")
-        prev_vulture = len(prev.get("vulture", []))
-        delta_v = len(vulture_hits) - prev_vulture
-        sign = "+" if delta_v >= 0 else ""
-        a(f"  {'Cod.muerto':<12}: {prev_vulture:>6,} → {len(vulture_hits):>6,}  ({sign}{delta_v})")
-        a("")
-
-    a("=" * 72)
-
-    report_txt = "\n".join(lines_out)
-
-    txt_path = os.path.join(REPORTS_DIR, f"{week}_report.txt")
-    with open(txt_path, "w", encoding="utf-8") as f:
-        f.write(report_txt)
-
-    latest_path = os.path.join(REPORTS_DIR, "latest_report.txt")
-    with open(latest_path, "w", encoding="utf-8") as f:
-        f.write(report_txt)
-
-    print(report_txt)
-    print(f"\nArchivos guardados:")
-    print(f"  {json_path}")
-    print(f"  {txt_path}")
-    print(f"  {latest_path}")
+def _version(herramienta: str) -> str:
+    r = subprocess.run([sys.executable, "-m", herramienta, "--version"], capture_output=True, env=_ENV_UTF8)
+    return r.stdout.decode("utf-8", "replace").strip()
 
 
 if __name__ == "__main__":
-    generate()
+    main()
