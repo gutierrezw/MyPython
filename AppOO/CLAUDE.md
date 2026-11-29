@@ -349,8 +349,7 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
 
 - **Lo que viene de `market` es copia del día de la foto, no un cálculo.** La lista es `_COLS_HISTORIA_EMPRESA`
   (`Modulos_Mysql.py`), compartida por la lectura y el insert: entra lo que no se puede volver a bajar; precio,
-  volumen y dividendos se reconstruyen desde Yahoo. Cada foto lleva la regla del 13F de ese día. `fh_total_value`
-  viene multiplicado por 1.000 hasta que se arregle `parse_13f_xml`.
+  volumen y dividendos se reconstruyen desde Yahoo. Cada foto lleva la regla del 13F de ese día.
 - **Un 0 medido y un NULL sin dato no se promedian como lo mismo:** `eje_dividendo` 0 es "no paga" según el
   historial; `trailingAnnualDividendRate` es `DEFAULT NULL`, no el `'0'` de `market`; `val_cobertura` NULL es
   cobertura infinita (la trampa queda en `val_motivos`) o no medida; `fx_balance` NULL es misma moneda o sin tasa, y
@@ -360,6 +359,8 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
 
 - **`fund_filings.processed`:** `0` en cola, `1` cargado, `2` no cargable y no se reintenta (sin XML en disco o
   fondo no registrado). Sin el 2 el filing se recorre en cada corrida sin avanzar.
+- **`fund_holdings.value` está en USD.** La SEC pide el valor en dólares desde los filings del 2023-01-03 y en miles
+  antes, así que `parse_13f_xml` recibe `filing_date` y multiplica por 1.000 solo los anteriores.
 - **`order_trader.sync_broker`:** si la fila es fiable, independiente de `status`, que es lo que contestó el broker.
   `SIN_CONFIRMAR` cuenta como comprometida para el gate H5. `resolve_unconfirmed_orders(client, account, vehiculo)`
   la cruza por símbolo y disparo (`json_detalle.resultado.stop_final`, tolerancia 0,5%) y a la hora la marca
