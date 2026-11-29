@@ -253,13 +253,14 @@ Patrón implementado en `debugging_system()`:
 
 ## Patrón para agregar un nuevo agente
 
-Un agente vive en `Class_AgentManager.py` (si es infraestructura/lento) o en `Class_DashBot.py` (si es trading/mercado).
+Un agente vive en `Class_AgentManager.py` si es infraestructura o lento, y en `Class_DashBot.py` si es trading o
+mercado.
 
-### Checklist — 3 pasos mínimos
+### Checklist
 
-**1. Lógica de negocio** → en la clase dueña del dominio (no en el agente).
+**1. Lógica de negocio** → en la clase dueña del dominio, nunca en el agente.
 
-**2. Método agente** — con `desc` y `nivel` en el decorador para auto-registro:
+**2. Método agente**, con `desc` y `nivel` en el decorador:
 ```python
 @wait_rate(86400, persist=True, desc="Descripción corta (intervalo)", nivel=1)
 def Agente_NombreNuevo(self):
@@ -269,58 +270,43 @@ def Agente_NombreNuevo(self):
     except Exception as e:
         self._log_infra.error(f"Agente_NombreNuevo(): {e}")
 ```
-`desc` + `nivel` → `wait_rate` auto-registra en `AGENTES_SCHEDULE`. **No tocar `Modulos_Utilitarios.py`.**
+`desc` + `nivel` lo registran solo en `AGENTES_SCHEDULE`. **No tocar `Modulos_Utilitarios.py`.**
 
-**3. Si es en AgentManager** → agregar a `register_threads()`:
+**3. Si es en AgentManager** → agregarlo a `register_threads()`:
 ```python
 ("Agente_NombreNuevo", self.Agente_NombreNuevo, 300),
 ```
 
-**4. Logger** (si emite logs propios) → registrar en `Class_debugging.py` junto a los otros loggers. Máximo 3 o 4
-agentes por logger, agrupados por dominio (`Stock`, `EDGAR`, `Institucion`…): al ver `Agente.EDGAR ERROR` se sabe
-qué pipeline falló.
+**4. Logger**, si emite logs propios → registrarlo en `Class_debugging.py`. Máximo 3 o 4 agentes por logger,
+agrupados por dominio (`Stock`, `EDGAR`, `Institucion`…): al ver `Agente.EDGAR ERROR` se sabe qué pipeline falló.
 
-### La traza de un agente no puede vivir en el log común
+### La traza de un agente va a `agentes.log`, no al log común
 
-El log principal **se borra cada dos días**: `handled_CacheLogger_name()` alterna `dashmain_log_even` /
-`dashmain_log_old` y **elimina el otro al instanciar `Debugging`**. Un agente de 24 h deja rastro un día
-y desaparece, así que el log común no sirve para ver si viene corriendo.
-
-Los 7 loggers `Agente.*` (`Stock`, `Crypto`, `IA`, `Infra`, `Performa`, `EDGAR`, `Institucion`) van por eso
-a **`agentes.log`** vía `_logger_a_su_archivo`, que rota por tamaño y queda fuera de la alternancia.
-
-**El tamaño se eligió por lo que alguien va a leer, no por espacio en disco:** `2_500_000` con
-`backup_count=1`. Medido sobre los logs reales (190 b/línea en `agentes_venta.log`, 102 en
-`dashmain_log_even`), 2,5 MB son **13.000 a 24.000 líneas** — del orden de 6 meses a la tasa actual. El
-default de `_logger_a_su_archivo` (5 MB × 10) daría 240.000 líneas de backup que nadie va a abrir: la
-serie larga vive en la BD, y el log solo responde *¿corrió y qué escribió?*, que se lee en el archivo
-vivo. El único backup existe para no perder la línea justo cuando rota. Es el mismo mecanismo que ya comparten Preservation y GainsCapture en `agentes_venta.log`;
-el formato incluye `%(name)s`, así que las líneas de los 7 se distinguen en una sola línea de tiempo.
-`propagate=False` los saca del archivo común, y el nivel se sigue manejando desde el panel Debugging.
-
-**Lo que destapó el caso:** `Agente_CryptoPositioning` corrió el 2026-11-09 a las 11:11 y su línea de
-resultado **no estaba en ningún archivo**, aunque `dashmain_log_even` cubría las 19 h siguientes sin
-rotar (48 KB contra 10 MB de `maxBytes`). Sin esa línea no se puede afirmar que esa corrida escribió
-las filas que hay en BD — y `crypto_positioning` no tiene columna de inserción para verificarlo.
-
-**Punto de atención — el `rowcount` de un upsert no es "filas escritas".** Un `executemany` con
-`ON DUPLICATE KEY UPDATE` cuenta **1 por insert y 2 por update**: reescribir los 31 días de 18 pares
-devuelve **1116 para 558 filas**. Un agente que loguee ese número está reportando una estadística sin
-significado único. `sync_positioning_cartera` informa `len(filas)` —lo enviado— y usa el retorno del
-insert solo para lo único que distingue: **0 con filas no vacías es un fallo de BD** (`error_bd`).
+- **El log común se borra cada dos días:** `handled_CacheLogger_name()` alterna `dashmain_log_even` /
+  `dashmain_log_old` y elimina el otro al instanciar `Debugging`. Un agente de 24 h deja rastro un solo día.
+- **Los 7 loggers `Agente.*`** (`Stock`, `Crypto`, `IA`, `Infra`, `Performa`, `EDGAR`, `Institucion`) escriben en
+  `agentes.log` vía `_logger_a_su_archivo`, que rota por tamaño y queda fuera de la alternancia. `propagate=False`
+  los saca del archivo común, el formato lleva `%(name)s` y el nivel se sigue manejando desde el panel Debugging.
+  Es el mismo mecanismo de Preservation y GainsCapture en `agentes_venta.log`.
+- **El tamaño es `2_500_000` con `backup_count=1`**, elegido por lo que alguien va a leer: 13.000 a 24.000 líneas,
+  unos 6 meses. La serie larga vive en la BD; el log solo responde *¿corrió y qué escribió?*. El backup existe para
+  no perder la línea justo cuando rota.
+- Caso que lo destapó: la línea de resultado de `Agente_CryptoPositioning` del 2026-11-09 a las 11:11 no estaba en
+  ningún archivo.
+- **El `rowcount` de un upsert no es "filas escritas":** con `ON DUPLICATE KEY UPDATE` cuenta 1 por insert y 2 por
+  update (1116 para 558 filas). El agente informa lo enviado, `len(filas)`, y usa el retorno solo para detectar el
+  fallo: 0 con filas no vacías es `error_bd`. Así lo hace `sync_positioning_cartera`.
 
 ### Lo que hace `wait_rate` automáticamente
-- `persist=True` → sobrevive reinicios (guarda último run en `../tmp/agents_schedule.json`)
-- `desc` presente → se auto-registra en `AGENTES_SCHEDULE` al importar el módulo
-- Sin `desc` → no aparece en el panel de schedule (invisible)
-- `ventana=(desde, hasta)` → restringe la ejecución a esa franja horaria
-- Si el agente ya tiene entrada estática en `AGENTES_SCHEDULE` (`Modulos_Utilitarios.py`), esa entrada manda: el
-  decorador solo registra nombres que no están, así que su `desc` se ignora. Caso `Agente_ExtractosWatcher`: su
-  decorador va sin `desc` y el panel muestra la de la entrada estática
+
+- `persist=True` → sobrevive reinicios: guarda el último run en `../tmp/agents_schedule.json`.
+- `desc` presente → se registra en `AGENTES_SCHEDULE` al importar el módulo. Sin `desc` no aparece en el panel de
+  schedule.
+- Si el agente ya tiene entrada estática en `AGENTES_SCHEDULE` (`Modulos_Utilitarios.py`), esa entrada manda y la
+  `desc` del decorador se ignora. Caso `Agente_ExtractosWatcher`: su decorador va sin `desc`.
+- `ventana=(desde, hasta)` → restringe la ejecución a esa franja horaria.
 
 ### Franja horaria: usar `ventana`, nunca una guarda dentro del agente
-
-Si un agente solo debe correr de madrugada, va en el decorador:
 
 ```python
 @wait_rate(2592000, persist=True, ventana=(0, 6), desc="...", nivel=2)
@@ -328,14 +314,12 @@ def Agente_Nocturno(self):
     ...
 ```
 
-**No** poner `if not (0 <= datetime.now().hour < 6): return` dentro del método. El decorador
-marca `last_run` apenas invoca la función, así que un `return` temprano **consume el turno sin
-hacer trabajo** y reinicia el reloj del intervalo. Con intervalos largos el agente puede no
-correr nunca: el rescate `_overdue` mide `intervalo * 1.5`, umbral inalcanzable si cada intento
-devuelve el contador a cero. Corregido 2026-08-22 en los 6 agentes que tenían ese patrón.
-
-`ventana` se evalúa **antes** de llamar a la función y no toca `last_run` — el turno queda
-pendiente. `forced` y `_overdue` se saltan la ventana a propósito.
+- `ventana` se evalúa **antes** de llamar a la función y no toca `last_run`: el turno queda pendiente. `forced` y
+  `_overdue` se saltan la ventana a propósito.
+- **No** poner `if not (0 <= datetime.now().hour < 6): return` dentro del método. Todo retorno del agente sella
+  `last_run`, así que el `return` temprano consume el turno sin trabajar y reinicia el reloj. Con intervalos largos
+  el agente no corre nunca: el rescate `_overdue` mide `intervalo * 1.5`, y el contador vuelve a cero antes de
+  llegar. Corregido el 2026-08-22 en 6 agentes.
 
 ---
 
