@@ -2044,6 +2044,14 @@ class DatosVehivulo(TickerInfo, MyOrders):
                 # el SQL filtra i.tipoinv = 'Stock': en Crypto devolveria 0 filas y un log cada 5 min
                 filas = self.Market.sync_market_to_inversion(self.account)
                 self.logger.warning("dividends_en_market_stock(): sync market -> inversion, {} filas".format(filas))
+                # Una ex-cartera sin operaciones es un ticker que cambio de empresa: sin esto la nueva hereda la marca,
+                # recibe Senal y select_candidatos_ia la propone (BACKLOG 113). Solo Stock: el caso es de la bolsa
+                for sym in self.Market.baja_excartera_sin_operaciones(self.account) or []:
+                    DataHub.add_alert(
+                        f"⚠️ {sym}: ex-cartera sin operaciones en booktrading — encartera 'N' → NULL "
+                        f"(probable cambio de ticker)",
+                        telegram=True, tipo="datos",
+                    )
         except Exception as e:
             self.logger.error("dividends_en_market_stock(): {}".format(e))
 

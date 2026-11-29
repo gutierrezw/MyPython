@@ -2331,6 +2331,36 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         finally:
             conn.close()
 
+    def baja_excartera_sin_operaciones(self, account):
+        """Baja a NULL la marca de ex-cartera (encartera 'N') de los simbolos sin operaciones en booktrading. Cuando un
+        ticker cambia, rename_symbol lleva las operaciones al nuevo y el simbolo viejo, que otra empresa puede tomar,
+        queda 'N' sin historia (caso GOLD, BACKLOG 113).
+        @return: simbolos bajados; None si fallo la BD
+        """
+        conn = self._conectar(tabla="update.market")
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT m.symbol FROM market m WHERE m.account = %s AND m.encartera = 'N' AND NOT EXISTS "
+                "(SELECT 1 FROM booktrading b WHERE b.simbolo = m.symbol AND b.cuenta = m.account)",
+                (account,),
+            )
+            syms = [fila[0] for fila in cursor.fetchall()]
+            if syms:
+                marcas = ",".join(["%s"] * len(syms))
+                cursor.execute(
+                    "UPDATE market SET encartera = NULL "
+                    "WHERE account = %s AND encartera = 'N' AND symbol IN ({})".format(marcas),
+                    [account] + syms,
+                )
+                conn.commit()
+            return syms
+        except (Exception, connect.Error) as error:
+            _logger.error(f"baja_excartera_sin_operaciones({account}): {error}")
+            return None
+        finally:
+            conn.close()
+
     def mark_booktrading_delisted(self, symbol, account, fecha_deliste=None) -> int:
         """Marca delisted=1 en todos los registros de booktrading para symbol+account.
         fecha_deliste: date en que dejó de cotizar; detalle_book procesa hasta esa fecha.
