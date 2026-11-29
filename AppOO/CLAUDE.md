@@ -89,89 +89,38 @@ Mediciones, casos y el motivo de cada regla: `20-Proyecto/ref-precio-objetivo.md
 - **Punto de atención:** los máximos del ciclo cripto son de noviembre de 2025. Al salir de la ventana el objetivo baja
   solo por el paso del tiempo, y no es un defecto.
 
-## Señal — dos ventanas, Stock y Cripto (2026-11-09)
+## Señal — dos ventanas, Stock y Cripto
 
-**El Screener estaba atado a una sola `account`, y eso explicaba los dos síntomas a la vez.** Se instanciaba
-con la cuenta de Stock y las seis ramas de `MarketScreen.select()` filtraban `WHERE account = '%s'`, así que
-las 19 filas de cripto —que viven con su propia cuenta— no entraban nunca en `self.market`: ni al arrancar ni
-al marcar **En Cartera**.
+Mediciones, casos y el motivo de cada regla: `20-Proyecto/ref-consenso.md` § 7b.
 
-Se veían igual por un detalle de precedencia: la rama de búsqueda es
-`WHERE account = 'x' AND shortname LIKE 'y' OR symbol = 'z'`, y el `OR` sin paréntesis **anula el filtro de
-cuenta**, así que buscar el par por símbolo lo traía. Con la caja vacía el filtro cae a la rama de `tipo` y
-devolvía 0 pares. Ese defecto de precedencia **sigue ahí y se deja**: hoy ya no hace falta.
-
-Hoy `select()` y `load_cartera_inst()` aceptan **una cuenta o una lista** (`account IN (...)`) y el Screener
-recibe `accounts=[stock, crypto]`. **Ensanchar sólo la lectura es seguro porque el Screener no escribe en
-`market`**: los 11 usos de `self.account` son lecturas. `self.account` sigue siendo la cuenta de la pantalla
-—salud del pipeline, booktrading, sentimiento—, así que esos tres siguen contando sólo Stock. Medido: la lista
-pasa de 1.359 a **1.378** filas y **En Cartera de 38 a 57** (38 Stock + 19 pares).
-
-**La Señal se partió en dos ventanas porque los 8 votos del Consenso se abstienen en un par, no por comodidad.**
-`Net`/`Opt`/`Flujo`/`Cob` necesitan los `fh_*` del 13F, `Ana` necesita `analyst_rec`, `Val` no encuentra el par
-en el universo de valoración (excluye `X` y `C`; desde el 2026-11-27) y se abstiene, `Mod` lee los CSV del modelo de Stock y `Sent` el sentimiento de Stock. Con `MIN_VOTOS_SENAL = 3`,
-`senal_consenso([], 0)` devuelve `— S/D`: los 19 pares tienen `consenso_suma` y `consenso_tag` **NULL** en
-`market`. Mezclados en la ventana de Stock serían 19 filas en blanco ordenadas al final por
-`_TAG_ORDER.get("— S/D", 99)`, con los contadores del pie sin moverse.
-
-`_show_cripto_cartera()` (botón **Señal Cripto**) muestra lo que cripto sí tiene medido, y ordena por
-**posición dentro del rango de 52 semanas** — la dimensión con la que ya se valúa el vehículo, porque el
-objetivo de la cartera **es** el máximo de 52 semanas. Las bandas son descriptivas, no un voto:
-`◢ PISO ≤20% · ↘ BAJO ≤40% · → MEDIO ≤60% · ↗ ALTO ≤80% · ◤ TECHO >80%`.
-
-Medido el 2026-11-09 sobre los 19 pares: **12 en PISO, 5 en BAJO, 2 en S/D** (CHIPUSDT y AIGENSYNUSDT, sin
-perfil en Yahoo). Que casi todo caiga en una banda **no es un defecto de calibración** — es el mismo escalón
-de la ventana ya anotado en `20-Proyecto/ref-precio-objetivo.md` § Crypto: el pico del ciclo está saliendo de las 52 semanas,
-así que el libro entero cotiza cerca de su mínimo anual. Las bandas siguen discriminando entre sí (POL 17%
-contra ZIL 1%).
-
-**Punto de atención — en una stablecoin la banda es ruido.** USDC y FDUSD entran en `BAJO` con un rango anual
-de ±0,5% (`Dist Máx` −0,3% y −0,8%): el número es correcto y la banda no significa nada. No se filtran: la
-posición existe y debe verse.
-
-`rotacion_tag()` pasó a ser **función de módulo** en `Class_Screener.py` y es el único dueño de los umbrales
-de rotación: los consumen el Screener (que lee la fila como tupla con índice) y esta ventana (que la lee como
-dict). Antes la lógica vivía dentro del `_rotacion` anidado de `insert_treeview`, inalcanzable desde fuera.
-
-### `crypto_positioning` — la fecha es el día de Binance (UTC), y el taker llega un día atrás (2026-11-15)
-
-**`fecha` estaba corrida un día.** `fetch_positioning` convertía el `timestamp` con la hora local: las
-00:00 UTC son las 21:00 de la víspera, así que el día 14 de Binance se guardaba como 13. Era parejo en
-las cuatro series —no las desalineaba entre sí— pero no coincidía con las klines del mismo día. Hoy
-convierte en UTC; las 648 filas existentes se corrieron un día con un `UPDATE ... ORDER BY fecha DESC`
-(el orden evita chocar con `uq_crypto_pos`).
-
-**`taker_ratio` vacío en la fila más nueva no es un fallo.** `ls_cuentas`, `ls_top_pos` y
-`open_interest` son una foto y Binance publica la del día en curso; el taker es volumen acumulado y
-solo sale con el día cerrado. Se completa solo con el upsert del día siguiente. Quien lo consuma lee
-el **último día cerrado**, no la última fila.
-
-### La Señal cripto compara cada par contra su propia historia (2026-11-15)
-
-**La divergencia cruda medía el tamaño del par, no su posicionamiento.** Con el umbral 0,50 sobre
-`ls_top_pos − ls_cuentas`, medido sobre 30 días y 15 pares: correlación con `marketCap` **−0,64**,
-negativa los 30 días. Las grandes casi nunca votaban positivo (BNB, XRP, SOL 0%) y las chicas casi nunca
-negativo; lo movía `ls_cuentas` (+0,60 contra tamaño), no las cuentas grandes (−0,15), y el logaritmo
-no lo corregía (−0,63). El voto era casi una constante por par.
-
-Hoy `divergencia_cripto(symbol, serie)` (`consenso_score.py`) devuelve la divergencia del último día
-**en desvíos contra la media de los días previos del mismo par**, y `senal_cripto` vota con
-`UMBRAL_DIVERGENCIA_CRIPTO = 1,5`. Medido con la función real sobre 272 observaciones: la correlación
-con `marketCap` baja a **+0,09** y vota el **29%** (antes 51%). Es el único dueño de la medida: la usan
-`sync_positioning_cartera` (que persiste en `market`) y la ventana Señal Cripto.
-
-- **`S/D` con menos de 14 días previos** (`MIN_DIAS_DIVERGENCIA_CRIPTO`): un par nuevo no vota hasta
-  tener media propia.
-- **La historia se lee de `crypto_positioning`, no de la descarga**, con ventana de 90 días
-  (`DIAS_HISTORIA_DIVERGENCIA_CRIPTO`). La tabla suma un día por día, así que la media se afirma sola
-  hasta ese tope y después rueda. Si el insert del día falla, la Señal **no se sella**.
-- **Las stablecoins no emiten Señal** (`STABLECOINS_CRIPTO`): quedan `S/D` y `consenso_tag` NULL.
-  USDCUSDT figuraba como `↗ TENDENCIA`. La fila sigue viéndose en la ventana.
-
-**Puntos de atención.** La muestra es corta: 16 días medibles; alcanza para ver que el sesgo de tamaño
-desaparece, **no** para saber si la Señal predice. Y sale cargada a la baja (22% negativos, 7%
-positivos): cuando el libro entero se mueve junto, la historia propia lo lee como par por par.
-`UNANIME`/`CONSENSO`/`SALIDA` siguen sin emitirse: un solo eje.
+- **El Screener lee las dos cuentas.** `MarketScreen.select()` y `load_cartera_inst()` aceptan una cuenta o una lista
+  (`account IN (...)`), y el Screener recibe `accounts=[stock, crypto]`. Es seguro porque el Screener no escribe en
+  `market`. `self.account` sigue siendo la cuenta de la pantalla: la salud del pipeline, el booktrading y el
+  sentimiento cuentan solo Stock.
+- **Defecto conocido que se deja:** la rama de búsqueda de `select()` arma
+  `WHERE account = 'x' AND shortname LIKE 'y' OR symbol = 'z'`, y el `OR` sin paréntesis anula el filtro de cuenta.
+  Hoy no hace falta corregirlo.
+- **La Señal son dos ventanas porque los 8 votos del Consenso se abstienen en un par cripto.** Con
+  `MIN_VOTOS_SENAL = 3` el par queda `— S/D`, con `consenso_suma` y `consenso_tag` NULL en `market`.
+- **Señal Cripto** (`_show_cripto_cartera()`) ordena por la posición dentro del rango de 52 semanas, porque el objetivo
+  de la cartera es ese máximo. Las bandas son descriptivas, no un voto:
+  `◢ PISO ≤20% · ↘ BAJO ≤40% · → MEDIO ≤60% · ↗ ALTO ≤80% · ◤ TECHO >80%`. En una stablecoin la banda es ruido, pero
+  la fila no se filtra: la posición existe y debe verse.
+- **`rotacion_tag()` es función de módulo en `Class_Screener.py`** y el único dueño de los umbrales de rotación. La
+  usan el Screener, que lee la fila como tupla, y la ventana cripto, que la lee como dict.
+- **`crypto_positioning.fecha` es el día de Binance, en UTC.** Un `taker_ratio` vacío en la fila más nueva no es un
+  fallo: es volumen acumulado y sale con el día cerrado. Quien lo consuma lee el último día cerrado, no la última fila.
+- **La Señal cripto compara cada par contra su propia historia.** `divergencia_cripto(symbol, serie)`
+  (`consenso_score.py`) devuelve la divergencia `ls_top_pos − ls_cuentas` del último día, en desvíos contra la media
+  de los días previos del mismo par, y `senal_cripto` vota con `UMBRAL_DIVERGENCIA_CRIPTO = 1,5`. Es el único dueño
+  de la medida: la usan `sync_positioning_cartera`, que persiste en `market`, y la ventana Señal Cripto.
+  - Con menos de 14 días previos (`MIN_DIAS_DIVERGENCIA_CRIPTO`) el par queda `S/D`.
+  - La historia se lee de `crypto_positioning`, no de la descarga, con ventana de 90 días
+    (`DIAS_HISTORIA_DIVERGENCIA_CRIPTO`). Si el insert del día falla, la Señal no se sella.
+  - Las stablecoins (`STABLECOINS_CRIPTO`) no emiten Señal: quedan `S/D` y `consenso_tag` NULL.
+  - `UNANIME`, `CONSENSO` y `SALIDA` no se emiten: hay un solo eje.
+- **Punto de atención:** la muestra es corta. Alcanza para ver que el sesgo de tamaño desapareció, no para saber si la
+  Señal predice.
 
 ## Moneda de los datos de Yahoo — regla transversal
 
