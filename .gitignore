@@ -63,12 +63,6 @@ Iconos/
 *.jpg
 
 # ------------------------------------
-# 7. REPORTES AUTO-GENERADOS
-# ------------------------------------
-CodeAnalysis/reports/*.txt
-CodeAnalysis/reports/latest_report.txt
-
-# ------------------------------------
 # 5. CONFIGURACIÓN LOCAL (tokens)
 # ------------------------------------
 .mcp.json

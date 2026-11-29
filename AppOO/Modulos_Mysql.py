@@ -830,6 +830,56 @@ class BDsystem:  # -------------------------------------------------------------
             if conn:
                 conn.close()
 
+    @staticmethod
+    def upsert_app_metrics(fila: dict) -> bool:
+        """Guarda una medición de `CodeAnalysis/weekly_report.py`. Un commit ya medido se reescribe
+        (`uq_app_metrics_commit`)."""
+        cols = list(fila)
+        conn = cursor = None
+        try:
+            conn = BDsystem.connect_dbase("insert.app_metrics")
+            cursor = conn.cursor()
+            cursor.execute(
+                "INSERT INTO app_metrics ({}) VALUES ({}) ON DUPLICATE KEY UPDATE {}, fecha_medicion=NOW()".format(
+                    ", ".join(cols),
+                    ", ".join(["%s"] * len(cols)),
+                    ", ".join(f"{c}=VALUES({c})" for c in cols if c != "commit_sha"),
+                ),
+                tuple(fila.values()),
+            )
+            conn.commit()
+            return True
+        except (Exception, connect.Error) as e:
+            _logger.error(f"[Mysql::upsert_app_metrics()]: {e}")
+            return False
+        finally:
+            if cursor:
+                cursor.close()
+            if conn:
+                conn.close()
+
+    @staticmethod
+    def select_app_metrics_anterior(fecha_codigo) -> dict:
+        """Última medición de `app_metrics` con código anterior a `fecha_codigo`: la base del delta.
+        {} si no hay o si la BD falla."""
+        conn = cursor = None
+        try:
+            conn = BDsystem.connect_dbase("select.app_metrics")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT * FROM app_metrics WHERE fecha_codigo < %s ORDER BY fecha_codigo DESC LIMIT 1", (fecha_codigo,)
+            )
+            fila = cursor.fetchone()
+            return dict(zip([c[0] for c in cursor.description], fila)) if fila else {}
+        except (Exception, connect.Error) as e:
+            _logger.error(f"[Mysql::select_app_metrics_anterior()]: {e}")
+            return {}
+        finally:
+            if cursor:
+                cursor.close()
+            if conn:
+                conn.close()
+
 
 class IPerformance(BDsystem):  # ------------------------------------------------------------------------------------
     """
