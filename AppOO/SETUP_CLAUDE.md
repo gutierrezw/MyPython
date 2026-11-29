@@ -63,24 +63,14 @@ En Claude Desktop (modo Cowork), cuando abras una sesión de trabajo:
 ### 5.1 Instalar MySQL 8.x
 Descarga desde https://dev.mysql.com/downloads/mysql/
 
-### 5.2 Aplicar configuración optimizada
+### 5.2 Aplicar la configuración del servidor
 Abre `C:\ProgramData\MySQL\MySQL Server 8.0\my.ini` como Administrador
-y agrega en la sección `[mysqld]` (asegúrate de no duplicar parámetros):
+y cambia en la sección `[mysqld]` los dos valores que corren en producción
+(`slow-query-log=1` ya viene del instalador):
 
 ```ini
-innodb_buffer_pool_size         = 2G
-innodb_buffer_pool_instances    = 2
-innodb_log_file_size            = 512M
-innodb_flush_log_at_trx_commit  = 2
-innodb_flush_method             = O_DIRECT
-join_buffer_size                = 4M
-sort_buffer_size                = 4M
-tmp_table_size                  = 256M
-max_heap_table_size             = 256M
-max_connections                 = 200
-slow_query_log                  = ON
-long_query_time                 = 1
-log_queries_not_using_indexes   = ON
+innodb_buffer_pool_size=2G
+long_query_time=1
 ```
 
 Reinicia el servicio:
@@ -117,9 +107,11 @@ ALTER TABLE fund_holdings ADD INDEX idx_report_date (report_date);
 -- market
 ALTER TABLE market ADD INDEX idx_symbol (symbol);
 ALTER TABLE market ADD INDEX idx_cusip (cusip);
+ALTER TABLE market ADD UNIQUE INDEX uq_market_account_symbol (account, symbol);
 
 -- funds
 ALTER TABLE funds ADD INDEX idx_cik (cik);
+ALTER TABLE funds ADD UNIQUE INDEX uq_funds_cik (cik);
 
 -- diaria_cnv
 ALTER TABLE diaria_cnv ADD INDEX idx_fecha_cod (fecha, codCAFCI);

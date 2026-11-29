@@ -341,37 +341,18 @@ pendiente. `forced` y `_overdue` se saltan la ventana a propósito.
 
 ## Base de datos — MySQL 8.x (schema: bdinv)
 
-### Configuración optimizada (my.ini — aplicada 2026-03-30)
-```ini
-innodb_buffer_pool_size         = 2G
-innodb_buffer_pool_instances    = 2
-innodb_log_file_size            = 512M
-innodb_flush_log_at_trx_commit  = 2
-join_buffer_size                = 4M
-sort_buffer_size                = 4M
-tmp_table_size                  = 256M
-max_heap_table_size             = 256M
-slow_query_log                  = ON
-long_query_time                 = 1
-log_queries_not_using_indexes   = ON
-```
+### Tipos de columna
 
-### Tipos de columna — la convención es `float`
-
-Medido sobre `AppTest/hijo_estructura.sql`: **111 columnas `float`** contra 10 `decimal`. Toda columna
-numérica nueva va en `float` salvo motivo escrito; el resto de la tabla manda sobre cualquier criterio
-teórico de precisión.
-
-**Un `MODIFY COLUMN` copia el tipo de `SHOW CREATE TABLE`, nunca lo infiere.** MySQL no permite cambiar
-solo el comentario de una columna: `MODIFY` obliga a repetir la definición entera, así que un tipo
-adivinado **convierte los datos en silencio**. Caso real del 2026-09-21: para ponerle el `COMMENT` a
-`inversion.deuda` se emitió `DECIMAL(18,8) NOT NULL` sobre una columna que era `float` nullable →
-7 warnings 1265 (redondeo en la 8ª decimal de las 114 filas) y la columna con un tipo distinto al del
-resto de la tabla. El valor no se dañó de forma material, pero el `ALTER` de reversión no estaba
-planificado. La secuencia correcta es: `SHOW CREATE TABLE` primero, copiar la definición literal,
-agregarle el `COMMENT`, y recién entonces ejecutar.
+- **Toda columna numérica nueva va en `float`** salvo motivo escrito. Es la convención de la BD: 111 columnas `float`
+  contra 10 `decimal` en `AppTest/hijo_estructura.sql`. El resto de la tabla manda sobre cualquier criterio teórico
+  de precisión.
+- **Un `MODIFY COLUMN` copia el tipo de `SHOW CREATE TABLE`, nunca lo infiere.** MySQL no cambia solo el comentario:
+  `MODIFY` repite la definición entera, y un tipo adivinado convierte los datos en silencio. La secuencia es
+  `SHOW CREATE TABLE`, copiar la definición literal, agregarle el `COMMENT` y recién entonces ejecutar. Caso
+  `inversion.deuda` (2026-09-21) en `20-Proyecto/ref-bd-columnas.md`.
 
 ### Índices críticos (creados o verificados 2026-03-30)
+
 | Tabla | Índice | Columnas | Motivo |
 |-------|--------|----------|--------|
 | booktrading | idx_hash_id | hash_id | Búsqueda por hash — sin índice era full scan de 3K filas |
@@ -389,64 +370,19 @@ agregarle el `COMMENT`, y recién entonces ejecutar.
 | performa_inversion | idx_idcuenta_vehiculo | idcuenta, vehiculo | Filtro compuesto |
 | order_trader | idx_account_symbol | account, symbol | Filtro compuesto |
 
-**`market` admitía dos filas del mismo símbolo, y la duplicada quedaba invisible** (2026-11-07).
-Medido: FIRY era el único caso sobre 1.360 filas — ids 1466 y 1807, idénticas salvo `cusip`,
-`sharesOutstanding`, `floatShares` y `lastDividendValue`, que solo traía la vieja.
+Reglas que salen de los dos índices únicos. Los casos (el duplicado de FIRY en `market`, las 22 copias de cada fondo
+en `funds`) están en `20-Proyecto/ref-bd-columnas.md` § "Índices únicos".
 
-**La columna `account` es original de la tabla; lo que faltaba era pasarla.** `insert()` arma la lista
-de columnas desde `upd`, así que un llamador que no la incluya produce una fila con `account` NULL
-aunque la columna exista desde el día uno. No es un agujero nuevo: en el snapshot más viejo del repo
-(`68c45a6`, 2025-10-26) el insert de `dividends_en_market_stock` ya iba sin `account`. Una fila sin
-cuenta es invisible para `load_symbols(account)` y `select(account=...)`, así que la fase 1 del
-Screener la inserta de nuevo.
-
-**Hay un segundo camino y no se puede decidir cuál disparó.** `select()` devuelve `[], []` cuando
-falla, y `update_tabla_market` lee eso como "no existe" → inserta: un error transitorio de BD durante
-el `select` genera la fila duplicada sin dejar rastro. El orden de los ids favorece este segundo
-camino — la fila **vieja** (1466) es la que tiene `cusip` y `floatShares`, que los escriben caminos
-filtrados por `account`; si la huérfana hubiera nacido primero, esos datos habrían caído en la nueva.
-
-Nada lo impedía en ningún caso: el índice `(account, symbol)` existía pero **no era único**. Eso es
-lo que cubre las dos vías.
-
-Y quedaba invisible porque `update()` **sin `account` arma `WHERE symbol=%s`**, que pisa las dos
-filas: por eso las dos traían el mismo `timestamp` al microsegundo y el mismo `inst_score`. El
-duplicado no se notaba porque algo lo mantenía sincronizado.
-
-Hoy `insert()` recibe `account` y `dividends_en_market_stock` lo pasa en el insert y en el update.
-Se conserva la fila **con `cusip`** — sin cusip la posición 13F se descarta al cargar.
-
-**El segundo camino quedó cerrado el 2026-11-07, y no con "update primero, insert si no actualizó":
-`update()` tenía la misma confusión.** Devolvía `False` tanto si la fila no existía como si la BD
-falló, así que mover la decisión sin separar los dos casos solo movía el defecto de método. Hoy
-`update()` devuelve **`True` / `False` / `None` en error** y `update_tabla_market` corta en `None`
-sin insertar nada.
-
-La existencia la decide el **rowcount del UPDATE**, no un `SELECT` previo: `update()` siempre escribe
-`timestamp` con `datetime.now()`, así que **rowcount ≥ 1 cuando la fila existe** → rowcount 0 solo
-puede ser "no existe". El `select()` desapareció del camino, que ahora hace **una consulta menos por
-símbolo**.
-
-Devolver `None` es seguro porque de los 8 llamadores de `update()` **solo `Class_InstitucionalScore.py:141`
-lee el retorno** (`if ok: updated += 1`), y `None` es falsy exactamente como el viejo `False`. El
-contrato `[], []` de `select()` **se dejó intacto a propósito**: tiene 11 llamadores y hacerlo `raise`
-o devolver `None, None` los rompe a todos. Lo que sí cambió es que los tres `except` de `MarketScreen`
-pasaron de `print()` a `_logger.error`, así que un fallo de BD deja rastro en el log rotativo
-(el logger `Mysql` está en ERROR, que es justo el nivel que llega).
-
-**`funds` tenía 188.823 filas basura: el `INSERT IGNORE` no tenía nada que ignorar** (2026-11-07).
-`bulk_insert_edgar_funds` reinserta el padrón EDGAR completo en cada corrida de `sync_edgar_funds`
-—mensual— y la tabla no tenía clave única, así que acumuló **22 copias de cada uno de los 8.992
-fondos**: 197.815 filas, un solo nombre por cik (reinserción pura, no renames).
-
-No corrompía nada. `get_fund_id_by_cik` hace `SELECT id FROM funds WHERE cik = %s` + `fetchone()` sin
-`ORDER BY`, y en la práctica devolvía siempre el `id` más bajo: los 7.887 `fund_id` que usa
-`fund_holdings` eran **todos** el `MIN(id)` de su cik, así que el borrado quedó sin huérfanos.
-Saneado a 8.992 filas y cerrado con `uq_funds_cik`, que es el arreglo de código — el `INSERT IGNORE`
-ya estaba bien escrito, le faltaba contra qué colisionar.
-
-**`sys_objeto` ids 8 y 9 eran el mismo blob de icono** (60.797 bytes, `usamodulo='globales.py'`).
-Borrado el 9. Inocuo, se registra para no volver a investigarlo.
+- **Un `INSERT IGNORE` necesita una clave única contra la que chocar.** Sin ella inserta todo: `funds` reinsertaba el
+  padrón EDGAR entero en cada corrida.
+- **`MarketScreen.insert()` recibe `account`.** Arma la lista de columnas desde `upd`, así que sin `account` la fila
+  nace con `account` NULL, invisible para `load_symbols(account)` y `select(account=...)`.
+- **`update()` devuelve `True`, `False` o `None`.** `False` es "la fila no existe" y `None` es fallo de BD. La
+  existencia la decide el rowcount: `update()` siempre escribe `timestamp`, así que rowcount 0 solo puede ser "no
+  existe". Quien inserta cuando no actualizó corta en `None`, como `update_tabla_market` (`DashMain.py`).
+- **`update()` sin `account` arma `WHERE symbol=%s`** y pisa la fila de todas las cuentas.
+- **`select()` devuelve `[], []` tanto si no hay filas como si falló.** El contrato se deja así a propósito, porque
+  cambiarlo rompe a todos sus llamadores: nunca leerlo como "no existe" para decidir un insert.
 
 ### Columnas con semántica propia
 
@@ -659,6 +595,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `ConvergIA/Scanner_Sentimiento`, `Interprete_Sentimiento`, `ThemeMapper` | `20-Proyecto/design-sentimiento.md` |
 | Agentes nuevos / `AGENTES_SCHEDULE` | sección "Patrón para agregar un nuevo agente" en este archivo |
 | Cualquier columna de la tabla "Columnas con semántica propia" | esa sección en este archivo + `20-Proyecto/ref-bd-columnas.md` |
+| `MarketScreen.insert` / `update` / `select`, índices de la BD | sección "Base de datos" en este archivo + `20-Proyecto/ref-bd-columnas.md` § "Índices únicos" |
 | `add_alert`, `insert_incidencia`, tab Alertas | sección "Columnas con semántica propia" en este archivo + `20-Proyecto/ref-bd-columnas.md` § incidencias |
 | `load_target_prices`, `api_vehiculo_iteractive`, columna Objetivo | `20-Proyecto/ref-precio-objetivo.md` + sección "Precio objetivo" en este archivo |
 | `update_symbol_en_positions`, `procesa_stock`, `dividendo_yfinance`, `ib_offline_sync`, el dGyP y el dividendo del panel | `inversion.dgyp` en "Columnas con semántica propia" + `20-Proyecto/ref-bd-columnas.md` § `inversion.dgyp` |
