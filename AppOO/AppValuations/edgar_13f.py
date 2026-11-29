@@ -17,6 +17,7 @@ _13F_SAVE_DIR = os.path.join(
     "13F",
 )
 _13F_NS = {"tf": "http://www.sec.gov/edgar/document/thirteenf/informationtable"}
+_13F_VALOR_EN_DOLARES_DESDE = "2023-01-03"  # la SEC pide value en dólares desde este filing; antes, en miles
 _FILING_REFRESH_DAYS = 80  # umbral para re-chequear EDGAR (< 1 trimestre)
 _SUFIJOS_EMISOR = (
     "INCORPORATED", "INC", "CORPORATION", "CORP", "COMPANY", "CO", "LIMITED", "LTD", "PLC", "LLC", "LP",
@@ -258,10 +259,12 @@ def aprende_cusips_desde_emisores(account: str, emisores: dict, cusip_map: dict,
     return escritos
 
 
-def parse_13f_xml(filepath: str) -> list:
+def parse_13f_xml(filepath: str, filing_date) -> list:
     """Parsea un XML 13F-HR y retorna lista de {cusip, name, shares, value, option_type}.
+    value en USD: un filing anterior a _13F_VALOR_EN_DOLARES_DESDE lo trae en miles.
     option_type: None=acciones directas, 'CALL'/'PUT'=opciones sobre acciones."""
     positions = []
+    escala = 1000 if str(filing_date) < _13F_VALOR_EN_DOLARES_DESDE else 1
     try:
         tree = ET.parse(filepath)
         root = tree.getroot()
@@ -271,7 +274,7 @@ def parse_13f_xml(filepath: str) -> list:
             shares_elem = info.find("tf:shrsOrPrnAmt/tf:sshPrnamt", _13F_NS)
             shares = int(shares_elem.text) if shares_elem is not None and shares_elem.text else None
             value_text = info.findtext("tf:value", namespaces=_13F_NS)
-            value = int(value_text) * 1000 if value_text else None
+            value = int(value_text) * escala if value_text else None
             put_call = (info.findtext("tf:putCall", namespaces=_13F_NS) or "").strip().upper()
             option_type = put_call if put_call in ("CALL", "PUT") else None
             if cusip and shares:
@@ -312,7 +315,7 @@ def sync_13f_holdings(account: str) -> dict:
         if not os.path.exists(filepath):
             no_cargables.append((xml_file, "XML ausente en disco"))
             continue
-        positions = parse_13f_xml(filepath)
+        positions = parse_13f_xml(filepath, entry["filing_date"])
         all_positions[xml_file] = (fund_id, entry["filing_date"], positions)
 
     # Paso 1b: aprender el cusip de los emisores que el mapa no reconoce — sin esto el
