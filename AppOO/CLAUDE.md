@@ -27,47 +27,21 @@ AppOO es una plataforma de automatización de inversiones con visión de evoluci
 - Datos financieros propios nunca en servicios de terceros — MySQL propio siempre
 - `account` como parámetro en toda función que toque datos de cartera — sin excepciones
 
-## Screener — columnas scrollables (orden fijo)
+## Screener y Consenso — columnas y nombres
 
-El orden de `_COL_DEFS` en `Class_Screener.py` y los valores en `insert_treeview` deben estar **siempre sincronizados** (posición a posición).
-
-Orden acordado (después de las 4 fijas: Symbol, Name, Status, Cart):
-
-| # | Campo DB | Header |
-|---|----------|--------|
-| 1 | lastPrice | Last |
-| 2 | rotacion | Rotación |
-| 3 | inst_score | Inst Score |
-| 4 | inst_ownership_pct | Inst % |
-| 5 | fh_count | **13F Inst** |
-| 6 | fh_buy_ratio | 13F Buy% |
-| 7 | fh_sell_ratio | 13F Sell% |
-| 8 | fh_total_value | 13F Value |
-| 9 | volume | Volume |
-| 10 | averageVolume | Avg Vol |
-| … | … country, sector, industry … | |
-| … | grossMargins | Gross M |
-| … | ebitdaMargins | EBITDA M |
-| … | operatingMargins | **Op M** ← va después de EBITDA M |
-| … | inst_top_holder | Top Holder |
-| … | website | Website |
-
-**NOTA:** `inst_funds` (Yahoo) eliminado del Screener — datos inconsistentes. Solo usar `fh_count` (EDGAR).
-
-## Nomenclatura homologada (Screener ↔ Consenso)
-
-- El concepto sigue siendo **Consenso**; la etiqueta visible es **"Señal"** (Telegram, Screener, popups y
-  panel de decisión). Donde convive con el voto institucional —ventana de cartera— son **`Inst Señal`**
-  (voto institucional) y **`App Señal`** (los 7 votos), para que no se lean como lo mismo
-- `fh_count` → siempre **"13F Inst"** — única fuente de conteo institucional
-- `inst_funds` → NO mostrar en UI (datos Yahoo inconsistentes)
-- Ambas pantallas deben usar los mismos nombres de columna para los mismos conceptos
-
-## Consenso popup — columnas fijas
-
-`_FIXED_COLS = ("Symbol", "Div", "Nombre", "13F Inst", "Inst %")`
-
-`13F Inst` usa `fh_count` (pipeline EDGAR propio).
+- **`_COL_DEFS` (`Class_Screener.py`) y la tupla de `insert_treeview` van sincronizados posición a posición.** La
+  tupla se arma a mano, así que una columna nueva entra en los dos lugares y en la misma posición. El orden vigente
+  es el de `_COL_DEFS`; qué es cada columna institucional, en `20-Proyecto/spec-consenso.md` § "Columnas
+  institucionales".
+- **Orden acordado:** después de las 4 fijas (Symbol, Name, Status, Cart) van `Last`, `Rotación` y el bloque
+  institucional, que abre con `Inst Score`, `Inst %` y `13F Inst`. `Op M` va después de `EBITDA M`.
+- **El concepto sigue siendo Consenso; la etiqueta visible es "Señal"** (Telegram, Screener, popups y panel de
+  decisión). Donde convive con el voto institucional —ventana de cartera— son **`Inst Señal`** (voto institucional)
+  y **`App Señal`** (los 7 votos), para que no se lean como lo mismo.
+- **`fh_count` se muestra siempre como "13F Inst"** y es la única fuente de conteo institucional (pipeline EDGAR
+  propio). `inst_funds` (Yahoo) no se muestra en la UI: sus datos son inconsistentes.
+- **Las dos pantallas usan los mismos nombres de columna para los mismos conceptos.** Las columnas fijas del popup
+  Señal son el `_FIXED_COLS` de `_show_institucionales_cartera`.
 
 ## Precio objetivo — fuente única
 
@@ -552,7 +526,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `_preservation_run_vehiculo`, `preservation_*` | `20-Proyecto/design-preservation.md` |
 | `readCSV_sell`, `get_top_sell`, `csv_OptionSales_write`, `oportunidades_*` | `20-Proyecto/ref-oportunidades.md` |
 | `DataHub` (class vars, config, `gains_config`) | `20-Proyecto/ref-datahub.md` |
-| `Class_Screener`, consenso, votos | `20-Proyecto/ref-consenso.md` + tabla de columnas en este archivo |
+| `Class_Screener`, consenso, votos | `20-Proyecto/ref-consenso.md` + sección "Screener y Consenso" en este archivo |
 | `Class_tradingBot`, `Class_BotCryptoUI` | `20-Proyecto/spec-botcrypto.md` |
 | `Class_IA_modelos`, `scalar_features`, etiquetado IA | `20-Proyecto/ref-modelos-ia.md` |
 | `ConvergIA/Scanner_Sentimiento`, `Interprete_Sentimiento`, `ThemeMapper` | `20-Proyecto/design-sentimiento.md` |
