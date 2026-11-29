@@ -116,6 +116,7 @@ from Modulos_python import (
 )
 from Class_FondosInversion import ArsFondosInversion
 from Class_Screener import Screener, _ETF_SYMBOLS, _ETF_TYPES
+from AppValuations.valoracion_radar import paga_dividendo
 from Class_DashBot import AsistenteChatbot
 from Class_IA_modelos import ModeloOportunidadesSell
 from Class_SystemStatus import system_status
@@ -4282,11 +4283,9 @@ class DashMain:
 
                 if market:
                     last = market[0][ix.index("lastDividendValue")] or 0
-                    trallingAnual = market[0][ix.index("trailingAnnualDividendRate")] or 0
-
-                    div = 0
-                    if trallingAnual > 0:
-                        div = market[0][ix.index("dividendRate")] or 0
+                    tasa = market[0][ix.index("dividendRate")] or 0
+                    paga = paga_dividendo(market[0][ix.index("trazaDividends")], tasa)
+                    div = tasa if paga else 0
 
                     string = market[0][ix.index("monthDividendsPay")]
                     fecha = market[0][ix.index("exDividendDate")]
@@ -4309,8 +4308,8 @@ class DashMain:
                     # recalculo de rendimiento en función avgcost
                     rend = div / avgcost if avgcost > 0 else 0
 
-                    # Agrega si ha pagado dividendno en año
-                    if trallingAnual > 0:
+                    # Agrega si paga dividendo según el historial
+                    if paga:
                         book.update(
                             {
                                 symbol: {
@@ -4337,11 +4336,9 @@ class DashMain:
                 exdiv, rend, dividends = "", 0.0, [0] * 12
                 if market:
                     last = market[0][ix.index("lastDividendValue")] or 0
-                    trallingAnual = market[0][ix.index("trailingAnnualDividendRate")] or 0
-
-                    div = 0
-                    if trallingAnual > 0:
-                        div = market[0][ix.index("dividendRate")] or 0
+                    tasa = market[0][ix.index("dividendRate")] or 0
+                    paga = paga_dividendo(market[0][ix.index("trazaDividends")], tasa)
+                    div = tasa if paga else 0
 
                     string = market[0][ix.index("monthDividendsPay")]
                     fecha = market[0][ix.index("exDividendDate")]
@@ -4349,8 +4346,8 @@ class DashMain:
                     exdiv = fecha.strftime("%d-%b") if fecha and fecha.month == date else " "
                     avgcost = position["costobase"] / position["position"]
 
-                    # Solo calcular dividendos si ha pagado en el último año
-                    if trallingAnual > 0:
+                    # Solo calcular dividendos si paga según el historial
+                    if paga:
                         a_meses = meses if string is None or string == "" else string.split(",")
 
                         # calcula la cantidad de pagos - filtrar cadenas vacías
@@ -4398,10 +4395,8 @@ class DashMain:
                 exdiv, rend, dividends = "", 0.0, [0] * 12
                 if market:
                     last = market[0][ix.index("lastDividendValue")]
-
-                    div = 0
-                    if (market[0][ix.index("trailingAnnualDividendRate")] or 0) > 0:
-                        div = market[0][ix.index("dividendRate")] or 0
+                    tasa = market[0][ix.index("dividendRate")] or 0
+                    div = tasa if paga_dividendo(market[0][ix.index("trazaDividends")], tasa) else 0
 
                     string = market[0][ix.index("monthDividendsPay")]
                     fecha = market[0][ix.index("exDividendDate")]

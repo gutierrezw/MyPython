@@ -198,6 +198,13 @@ def dividendo_maduro(traza):
     return _sigue_pagando(filas)
 
 
+def paga_dividendo(traza, tasa):
+    """Si paga, para el panel de dividendos: decide el historial (`_paga_dividendo`); sin dato, o si el historial y
+    `dividendRate` se contradicen, decide `dividendRate > 0`."""
+    paga = _paga_dividendo(_leer_traza(traza), tasa)
+    return bool(tasa and tasa > 0) if paga is None else paga
+
+
 def monedas_de_balance(filas):
     """Pares (moneda del balance, moneda de cotización) distintos: los tipos de cambio que necesita `fx_balance` para
     comparar un total del balance contra el precio o contra marketCap."""
