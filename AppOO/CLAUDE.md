@@ -445,9 +445,10 @@ Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
 Pasos, assets y notas del release: `20-Proyecto/ref-release.md`. Se lee entero antes de taggear.
 
 - **`version.py` (`VERSION`, `RELEASE_DATE`) se actualiza y se comitea antes del tag.**
-- **`fin_banks` no entra en los datos del paso `[4/4]` de `export_hijo.bat`:** guarda el login de los bancos, el
-  repo es público y `mysqldump` no puede excluir columnas. Un `hijo_datos.sql` generado antes del 2026-11-29 no se
-  sube: se regenera.
+- **`fin_banks` no entra en ningún dump de datos del hijo** (el paso `[4/4]` de `export_hijo.bat` y
+  `03_data_referencia.sql` de `build_setup_hijo.bat`); su estructura sí. Guarda el login de los bancos, el repo es
+  público y `mysqldump` no puede excluir columnas. Un `hijo_datos.sql` generado antes del 2026-11-29 no se sube: se
+  regenera.
 - **Toda tabla creada desde el último release entra en el `mysqldump` del paso `[3/4]` de `export_hijo.bat`.** La
   lista se escribe a mano, así que una tabla nueva no entra sola.
 
@@ -511,5 +512,5 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `trailingAnnualDividendRate`, `freeCashflow`, `totalDebt`, o cualquier cociente contra `lastPrice`/`marketCap` | sección "Moneda de los datos de Yahoo" en este archivo + `20-Proyecto/plan-valoracion.md` § 0.5 y § 0.6 |
 | `valoracion_radar`, `sync_valoracion_semanal`, `Agente_ValoracionSemanal`, tabla `valoracion_historia` | `20-Proyecto/plan-valoracion.md` (Estado, § 5 y § 9) |
 | `sync_market`, `cleanup_market`, `_motivo_fuera_de_universo`, `dividendo_maduro`, `Agente_CleanupMarket` | sección "Universo de `market`" en este archivo + `20-Proyecto/spec-consenso.md` § "Limpieza" |
-| `version.py`, `buildExe.bat`, `AppTest/export_hijo.bat` | `20-Proyecto/ref-release.md` + sección "Procedimiento de release" en este archivo |
+| `version.py`, `buildExe.bat`, `AppTest/export_hijo.bat`, `AppTest/build_setup_hijo.bat` | `20-Proyecto/ref-release.md` + sección "Procedimiento de release" en este archivo |
 | Cualquier hallazgo de la revisión Opus (H1–H10) | `30-Gestion/resultado-revision-opus-preservation-gainscapture.md` + `30-Gestion/BACKLOG.md` |
