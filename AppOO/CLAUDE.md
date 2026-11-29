@@ -29,10 +29,11 @@ AppOO es una plataforma de automatización de inversiones con visión de evoluci
 
 ## Screener y Consenso — columnas y nombres
 
-- **`_COL_DEFS` (`Class_Screener.py`) y la tupla de `insert_treeview` van sincronizados posición a posición.** La
-  tupla se arma a mano, así que una columna nueva entra en los dos lugares y en la misma posición. El orden vigente
-  es el de `_COL_DEFS`; qué es cada columna institucional, en `20-Proyecto/spec-consenso.md` § "Columnas
-  institucionales".
+- **La lista y el orden de las columnas los decide solo `_COL_DEFS` (`Class_Screener.py`).** `insert_treeview` arma
+  la fila recorriendo `self.ctree`, así que una columna nueva entra en `_COL_DEFS` y, si no es texto, también en
+  `por_formato`; si no es un campo de `market`, en `derivadas`. Hasta el 2026-11-29 la fila era una tupla escrita a
+  mano que había que mantener alineada posición a posición. Qué es cada columna institucional, en
+  `20-Proyecto/spec-consenso.md` § "Columnas institucionales".
 - **Orden acordado:** después de las 4 fijas (Symbol, Name, Status, Cart) van `Last`, `Rotación` y el bloque
   institucional, que abre con `Inst Score`, `Inst %` y `13F Inst`. `Op M` va después de `EBITDA M`.
 - **El concepto sigue siendo Consenso; la etiqueta visible es "Señal"** (Telegram, Screener, popups y panel de
