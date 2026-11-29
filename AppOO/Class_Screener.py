@@ -1,7 +1,6 @@
 from Modulos_Mysql import MarketScreen, BDsystem
 from Class_DataFrame import (
     set_yf_rate_limited,
-    get_yf_status,
     get_yfinance,
     chart_rendimiento_dividendos,
     draw_rentabilidad,
@@ -11,7 +10,6 @@ from Class_DataFrame import (
     clave_senal,
 )
 from Modulos_Utilitarios import (
-    style_app,
     is_null,
     is_none,
     mask_numero,
@@ -66,12 +64,8 @@ from Modulos_python import (
     E,
     VERTICAL,
     HORIZONTAL,
-    io,
-    ImageTk,
-    Image,
     messagebox,
     simpledialog,
-    datetime,
     timezone,
     time,
     re,
@@ -129,6 +123,17 @@ _ETF_TYPES = {"ETF", "MUTUALFUND", "TRUST", "INDEX", "MONEYMARKET"}
 # simbolo, no por nombre: el criterio por nombre ('trust', 'fund') marca 125 filas de market,
 # entre ellas REITs con analistas (DLR, MPT) y 7 bancos operativos (NTRS, TRMK, WASH...)
 _ETF_SYMBOLS = {"PHYS"}
+
+# Filtros BETA y MARKET CAP del panel del Screener: valor del botón -> rango [desde, hasta)
+_RANGOS_BETA = {"Low": (-math.inf, 0.5), "Medium": (0.5, 1.5), "High": (1.5, math.inf)}
+_RANGOS_MARKET_CAP = {
+    "Mega": (200e9, math.inf),
+    "Large": (10e9, 200e9),
+    "Medium": (2e9, 10e9),
+    "Small": (300e6, 2e9),
+    "Micro": (50e6, 300e6),
+    "Nano": (-math.inf, 50e6),
+}
 
 
 def rotacion_tag(categoria, volume, market_cap, float_shares, shares_outstanding):
@@ -352,7 +357,6 @@ class Screener(tk.Frame):
         self.wi20 = None
         self.root.pack(side=tk.LEFT)
         self.market = None
-        self.counter = 0
         self._inst_win = None
         self._cripto_win = None
         self._radar_win = None
@@ -385,15 +389,6 @@ class Screener(tk.Frame):
         self.update_screener()
 
     def widgets_screener(self):
-
-        def item_selected(event):
-            for selected_item in self.ctree_widget.tree_fixed.selection():
-                item = self.ctree_widget.tree_fixed.item(selected_item)
-                record = item["values"]
-                if not is_none(record[0]):
-                    ticket = record[0].strip()
-                    name = record[1]
-                    # evaluar_fila(vehiculo='Stock', empresa=name, ticket=ticket)
 
         def sort_treeview(tree, col, reverse):
             xlis = [(tree.set(k, col), k) for k in tree.get_children("")]
@@ -444,8 +439,10 @@ class Screener(tk.Frame):
                 self.s_excartera = False
                 encartera_var.set(False)
                 excartera_var.set(False)
+                beta.set("")
+                mkt_c.set("")
 
-            self.after(1, self.update_screener)
+            self.after(1, self.filtra_seleccion)
 
         def country_select(event):
             try:
@@ -464,9 +461,6 @@ class Screener(tk.Frame):
                     self.s_sector = event.widget.get(indice)
             except Exception as e:
                 messagebox.showerror("Error", str(e))
-
-        def filtra_x_beta(s_beta):
-            pass  # no-op — pendiente de implementar con ctree_widget
 
         try:
 
@@ -591,7 +585,6 @@ class Screener(tk.Frame):
                 )
 
             def _on_fixed_select(event):
-                item_selected(event)
                 sel = self.ctree_widget.tree_fixed.selection()
                 if sel:
                     self.ctree_widget.tree_scroll.selection_set(sel)
@@ -659,7 +652,7 @@ class Screener(tk.Frame):
                 image=imagen_tk,
                 bg=self.colors["bgcolor"],
                 relief=tk.FLAT,
-                command=lambda: self.update_screener,
+                command=self.filtra_seleccion,
             )
             search.imagen = imagen_tk
             entry.grid(column=1, row=0, columnspan=3, pady=5)
@@ -734,7 +727,7 @@ class Screener(tk.Frame):
 
             # filtro Beta de activo rnb2
             beta = tk.StringVar()
-            beta.set(self.s_beta)
+            beta.set(self.s_beta or "")
             beta.trace("w", get_select)
             bt1 = ttk.Label(self.options, text="BETA ::", style="C.TLabel")
             bt2 = ttk.Radiobutton(
@@ -766,7 +759,7 @@ class Screener(tk.Frame):
 
             # filtro Market CAP de activo rnb3
             mkt_c = tk.StringVar()
-            mkt_c.set(self.s_market)
+            mkt_c.set(self.s_market or "")
             mkt_c.trace("w", get_select)
             mt1 = ttk.Label(self.options, text="MARKET CAP ::", style="C.TLabel")
             mt2 = ttk.Radiobutton(
@@ -929,8 +922,6 @@ class Screener(tk.Frame):
 
         self.filtra_seleccion()
 
-        d_sector, d_country = self.sector_country()
-
         self.after(9000000, self.update_screener)
 
     def sector_country(self) -> list:
@@ -948,7 +939,6 @@ class Screener(tk.Frame):
 
     # carga datos en treeview()
     def insert_treeview(self):
-        self.counter = 0
         ix = self.ix
 
         def _g(key):
@@ -1005,82 +995,47 @@ class Screener(tk.Frame):
                 _col("sharesOutstanding"),
             )
 
+        def _texto(v):
+            return v or ""
+
+        def _conteo(v):
+            return str(v) if v else ""
+
+        def _ownership(v):
+            # puede pasar de 1 por desfase float/holdings: se acota a 100%
+            return _pct(min(v, 1.0) if v else None)
+
+        # La fila sale de self.ctree (_COL_DEFS): una columna nueva solo necesita su formato aquí si no es texto
+        por_formato = {
+            _price: ("lastPrice", "inst_score", "previousClose", "open", "fiftyTwoWeekHigh", "fiftyTwoWeekLow",
+                     "fiftyDayAverage", "twoHundredDayAverage", "beta", "trailingPE", "forwardPE", "priceToBook",
+                     "pegRatio", "trailingPegRatio", "trailingEps", "forwardEps", "dividendRate",
+                     "fiveYearAvgDividendYield", "trailingAnnualDividendRate", "lastDividendValue", "nextDividend",
+                     "ttmDividends", "targetHighPrice", "targetLowPrice", "targetMeanPrice"),
+            _pct: ("fh_buy_ratio", "fh_sell_ratio", "payoutRatio", "returnOnEquity", "returnOnAssets",
+                   "earningsGrowth", "revenueGrowth", "grossMargins", "ebitdaMargins", "operatingMargins"),
+            _yield: ("dividendYield", "trailingAnnualDividendYield"),
+            _big: ("fh_total_value", "volume", "averageVolume", "marketCap", "freeCashflow", "totalDebt"),
+            _date: ("exDividendDate", "lastFiscalYearEnd", "firstTradeDateEpochUtc"),
+            _shares_m: ("fh_call_shares", "fh_put_shares"),
+            _delta_m: ("delta_call_shares", "delta_put_shares"),
+            _conteo: ("fh_count", "new_entrants", "full_exits"),
+            _ownership: ("inst_ownership_pct",),
+        }
+        formato = {campo: fmt for fmt, campos in por_formato.items() for campo in campos}
+        # columnas que no son un campo de market: se calculan con la fila entera
+        derivadas = {
+            "rotacion": lambda: _rotacion(keys),
+            "_50d_vs_price": lambda: _sma_pct(_g("lastPrice"), _g("fiftyDayAverage")),
+            "_200d_vs_price": lambda: _sma_pct(_g("lastPrice"), _g("twoHundredDayAverage")),
+        }
+
         for keys in self.market:
             self.ctree_widget.insert_row(
-                values=(
-                    # fijas
-                    _g("symbol") or "",
-                    _g("shortName") or "",
-                    _g("categoriaActivo") or "",
-                    _g("encartera") or "",
-                    # scrollables — orden igual a _COL_DEFS
-                    _price(_g("lastPrice")),
-                    _rotacion(keys),
-                    _price(_g("inst_score")),
-                    _pct(min(_g("inst_ownership_pct"), 1.0) if _g("inst_ownership_pct") else None),
-                    str(_g("fh_count")) if _g("fh_count") else "",
-                    _pct(_g("fh_buy_ratio")),
-                    _pct(_g("fh_sell_ratio")),
-                    _shares_m(_g("fh_call_shares")),
-                    _shares_m(_g("fh_put_shares")),
-                    _delta_m(_g("delta_call_shares")),
-                    _delta_m(_g("delta_put_shares")),
-                    str(_g("new_entrants")) if _g("new_entrants") else "",
-                    str(_g("full_exits")) if _g("full_exits") else "",
-                    _big(_g("fh_total_value")),
-                    _big(_g("volume")),
-                    _big(_g("averageVolume")),
-                    _g("country") or "",
-                    _g("sector") or "",
-                    _g("industry") or "",
-                    _g("currency") or "",
-                    _price(_g("previousClose")),
-                    _price(_g("open")),
-                    _price(_g("fiftyTwoWeekHigh")),
-                    _price(_g("fiftyTwoWeekLow")),
-                    _price(_g("fiftyDayAverage")),
-                    _price(_g("twoHundredDayAverage")),
-                    _sma_pct(_g("lastPrice"), _g("fiftyDayAverage")),
-                    _sma_pct(_g("lastPrice"), _g("twoHundredDayAverage")),
-                    _big(_g("marketCap")),
-                    _price(_g("beta")),
-                    _price(_g("trailingPE")),
-                    _price(_g("forwardPE")),
-                    _price(_g("priceToBook")),
-                    _price(_g("pegRatio")),
-                    _price(_g("trailingPegRatio")),
-                    _price(_g("trailingEps")),
-                    _price(_g("forwardEps")),
-                    _price(_g("dividendRate")),
-                    _yield(_g("dividendYield")),
-                    _date(_g("exDividendDate")),
-                    _pct(_g("payoutRatio")),
-                    _price(_g("fiveYearAvgDividendYield")),
-                    _price(_g("trailingAnnualDividendRate")),
-                    _yield(_g("trailingAnnualDividendYield")),
-                    _price(_g("lastDividendValue")),
-                    _price(_g("nextDividend")),
-                    _price(_g("ttmDividends")),
-                    _price(_g("targetHighPrice")),
-                    _price(_g("targetLowPrice")),
-                    _price(_g("targetMeanPrice")),
-                    _pct(_g("returnOnEquity")),
-                    _pct(_g("returnOnAssets")),
-                    _pct(_g("earningsGrowth")),
-                    _pct(_g("revenueGrowth")),
-                    _big(_g("freeCashflow")),
-                    _pct(_g("grossMargins")),
-                    _pct(_g("ebitdaMargins")),
-                    _pct(_g("operatingMargins")),
-                    _g("inst_top_holder") or "",
-                    _big(_g("totalDebt")),
-                    _date(_g("lastFiscalYearEnd")),
-                    _date(_g("firstTradeDateEpochUtc")),
-                    _g("financialCurrency") or "",
-                    _g("website") or "",
+                values=tuple(
+                    derivadas[c]() if c in derivadas else formato.get(c, _texto)(_g(c)) for c in self.ctree
                 )
             )
-            self.counter += 1
 
     # elimina datos de treeview()
     def delete_items_treeview(self):
@@ -1088,6 +1043,13 @@ class Screener(tk.Frame):
 
     # controla que se muestren los datos seleccionados en el screener
     def filtra_seleccion(self):
+        def _en_rango(campo, rangos, clave):
+            # sin botón elegido no filtra; una fila sin dato no entra en ningún rango
+            if clave not in rangos:
+                return
+            desde, hasta = rangos[clave]
+            idx = self.ix.index(campo)
+            self.market = [row for row in self.market if row[idx] is not None and desde <= float(row[idx]) < hasta]
 
         self.market, self.ix = self.ScMarket.select(
             account=self.accounts,
@@ -1108,14 +1070,11 @@ class Screener(tk.Frame):
             bt_syms = self.ScMarket.load_booktrading_symbols(self.account)
             self.market = [row for row in self.market if row[ec_idx] != "Y" and row[sym_idx] in bt_syms]
 
+        _en_rango("beta", _RANGOS_BETA, self.s_beta)
+        _en_rango("marketCap", _RANGOS_MARKET_CAP, self.s_market)
+
         self.delete_items_treeview()
         self.insert_treeview()
-
-        if not is_none(self.s_beta):
-            pass
-
-        if not is_none(self.s_market):
-            pass
 
     def _refresh_screener_health(self):
         def _color_count(n, warn=10):
@@ -2104,10 +2063,6 @@ class Screener(tk.Frame):
             "SALIDA": "▼ SALIDA",
             "S/D": "— S/D",
         }
-
-        def senal_consenso_display(votos_activos, suma):
-            tag, s, n = senal_consenso(votos_activos, suma)
-            return _TAG_DISPLAY.get(tag, tag), s, n
 
         def _filtrar(clave):
             # Un clic en un contador deja solo esa Señal; otro clic en la misma, o en "Todas", las muestra todas
