@@ -322,7 +322,8 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   `categoria_update`.
 - **`encartera`:** posición viva de esa cuenta. `'Y'` la pone `dividends_en_market_stock`; `'N'`, los dos caminos de
   baja de `update_inversion` (`baja()` y `update()`), con `position == 0`: el dust queda vivo a propósito. NULL es
-  que nunca estuvo en cartera. `buscar_ticker` sin coincidencia devuelve la última fila: quien lo llama mira `found`.
+  que nunca estuvo en cartera. Una `'N'` sin operaciones en `booktrading` es un ticker que cambió de empresa y
+  vuelve a NULL en cada ciclo de Stock (`baja_excartera_sin_operaciones`, con alerta). `buscar_ticker` sin coincidencia devuelve la última fila: quien lo llama mira `found`.
 - **`reingreso = 'N'`:** ex-cartera que no queremos de vuelta; `select_candidatos_ia` no la propone. La pone una
   persona con `set_reingreso` (menú de Symbol del Screener), solo sobre `encartera = 'N'`, y recomprar la borra. Al
   quitarla, `reingreso_motivo` vuelve a NULL y `reingreso_update` queda sellada.
