@@ -312,70 +312,67 @@ en `funds`) están en `20-Proyecto/ref-bd-columnas.md` § "Índices únicos".
 
 ### Columnas con semántica propia
 
-| Tabla | Columna | Qué significa |
-|-------|---------|---------------|
-| market | `timestamp` | Última modificación de la fila **por cualquier motivo** (precio incluido). No sirve para saber cuándo se recalculó algo puntual |
-| market | `inst_update` | Última corrida de `sync_13f_scores` que escribió la fila. **Columna muerta hasta el 2026-11-07** — existía en la BD y ningún código la tocaba. Solo se sella cuando hay dato real; los `skipped` quedan en NULL |
-| market | `inst_ownership_pct` | % del float en manos institucionales, **de Yahoo** (`heldPercentInstitutions`). Dueño único: `sync_institutional`. Puede pasar de 1 por desfase float/holdings — la UI lo acota a 100% |
-| market | `inst_score` | Score institucional compuesto. Dueño único: `sync_13f_scores`. **No tiene techo** — el término `log(fh_count)` solo ya vale 1,68 con 4.482 fondos |
-| market | `categoriaActivo` | Mezcla dos cosas en una columna: **cómo se valúa** (`I`/`S`/`N`, por dividendos) y **qué es el activo** (`X` ETF/fondo, `C` par cripto). `char(4) NOT NULL` — **NULL es imposible**, y el `insert` escribe `'N'` cuando el llamador la omite (`C` creada 2026-11-08). `I`/`S` sale de `valoracion_historial`: el rendimiento de 12 meses contra la media de los años completos (desde 2026-11-23) |
-| market | `categoria_update` | Última vez que se recalculó `categoriaActivo` (creada 2026-08-25) |
-| fund_filings | `processed` | `0` en cola, `1` cargado en `fund_holdings`, **`2` no cargable — no reintentar**: el XML no está en disco o el fondo no está registrado. Sin el 2 el filing se recorre en cada corrida sin avanzar nunca, porque `sync_fund_filings` solo reintenta la accession más reciente de cada fondo. Medido 2026-11-06: **4.152 filings atascados** así (creada la semántica 2026-11-07) |
-| order_trader | `sync_broker` | Si podemos creerle a la fila — **independiente de `status`** (creada 2026-08-29) |
-| symbol_decision_history | `veces` / `primera_vez` | Repeticiones consecutivas colapsadas en la fila y arranque de esa corrida — `timestamp` es la última (creadas 2026-08-31) |
-| diaria_performance | `Dividends` | Dividendo devengado en **fecha ex**, no cobrado. No cuadra contra el extracto IB del mismo mes |
-| trazaplan | `costobase` | **Columna muerta** — se inserta en 0 y nada la actualiza. El costo base real es `tinversion` |
-| symbol_decision_history | `dedup_key` | Parte estable de la decisión. **NULL = evento único, nunca se agrupa** (creada 2026-08-31) |
-| incidencias | `dedup_key` / `veces` / `primera_vez` | Mismo mecanismo que `symbol_decision_history`, aplicado a las alertas. **`leida` es el borde del grupo** (creadas 2026-09-06) |
-| incidencias | `notificado` | Último envío real a Telegram — el reloj de `renotify`, **independiente de la agrupación**: la fila sigue siendo una. **NULL = silencio infinito → notifica** (creada 2026-11-04) |
-| fin_categories | `expense_class` | Clase del gasto: `fixed` + `variable` = costo de vida base del número de libertad financiera, `extraordinary` se promedia aparte. **NULL si la categoría no es gasto** (creada 2026-09-13) |
-| fin_transactions | `billing_date` | Cierre del resumen que cobra la fila. Los KPIs agrupan por `COALESCE(billing_date, date)`, nunca por `date` sola. **NULL = la fecha del movimiento ya es la del cobro** (creada 2026-09-16) |
-| fin_accounts | `tracked_since` | Desde cuándo la cuenta cuenta en el histórico de Finanzas: antes de esa fecha un mes vacío no es hueco de carga. **Default 2026-01-01 = piso del módulo**, no la apertura de la cuenta (creada 2026-09-16) |
-| inversion | `conid` | Listado de IB (bolsa) donde **la cuenta** operó el ticker; se conserva tras la baja. **No es "el" conid del ticker**: el mismo ticker cotiza en varias bolsas (ENB en NYSE y TSE) |
-| inversion | `deuda` | Deuda de **Binance para esa posición** (`debit USDT`). Stock y FCI escriben 0, así que `SUM(deuda)` **no es la deuda de la cartera** |
-| ib_flex_trades | `exec_id` | execID de TWS — el **único** identificador que cruza contra `booktrading.idtrans`, y solo desde **2024-04-02** (creada 2026-09-21) |
-| booktrading | `basico` | Costo medio de la posición **después** de ese hecho, calculado **solo con datos del libro**: el divisor es su propio `stock` y el total del que se descuenta es `basico * stock` de la fila anterior. El costo del broker no entra (corregido 2026-10-29). Solo lo consume Crypto manual; Stock lee el costo de IB |
-| booktrading | `sell` | Cuánto del lote ya se consumió. **`cantidad - sell` es lo vivo solo si `activa = 'Y'`** — toda query que lea la columna filtra por `activa` (corregido 2026-10-30) |
-| market | `consenso_suma` | Suma de los votos activos del Consenso. **NULL = no se emitió Señal** (menos de `MIN_VOTOS_SENAL = 3` votos con dato, tag `— S/D`). Un 0 ahí entraría al modelo Buy vía `load_consenso_features` como una Señal neutral **medida** (semántica 2026-11-07). **También es NULL en todo el universo** (`encartera` NULL): `refresh_consenso_tags` solo calcula la Señal de la cartera y la ex-cartera (Y y N desde 2026-11-23) |
-| market | `encartera` | Si **esa cuenta** tiene posición viva del símbolo. La sube a `'Y'` `dividends_en_market_stock`; la baja a `'N'` `update_inversion`. **NULL = símbolo del universo que nunca estuvo en cartera** — 1.298 de 1.359 filas (semántica 2026-11-08) |
-| market | `reingreso` | **`'N'` = ex-cartera que no queremos de vuelta**: `select_candidatos_ia` no la propone. **NULL = puede volver.** La pone siempre una persona, desde el menú de la columna Symbol del Screener (`set_reingreso`), y solo sobre `encartera = 'N'`. Recomprar la borra: `dividends_en_market_stock` la limpia en cada ciclo para lo que está en cartera (creada 2026-11-22, en uso desde 2026-11-23) |
-| market | `reingreso_motivo` / `reingreso_update` | Por qué se puso la marca, escrito por quien la puso, y cuándo se puso **o se quitó**. Al quitarla el motivo vuelve a NULL y la fecha queda sellada (creadas 2026-11-22) |
-| market | `sharesOutstanding` / `floatShares` | En Stock son acciones emitidas y float; en cripto (`categoriaActivo='C'`) son el `totalSupply` y el `circulatingSupply` del par. Se **reutiliza** la columna en vez de crear una de supply: es el mismo concepto de unidades existentes (semántica 2026-11-08) |
-| market | `volume` / `averageVolume` | `bigint`, no `float`: son conteos como el supply y `float` es exacto solo hasta 2^24 — **28 filas de `volume` y 25 de `averageVolume` lo pasaban** (peor caso INTC 173.770.300 → ...304). **En cripto el volumen de Yahoo viene en USD, no en unidades** (semántica 2026-11-08) |
-| market | `lastPrice` | En Stock sale de `currentPrice` de Yahoo; en cripto de `regularMarketPrice`, porque **`currentPrice` no existe en el `info` de un par** y leerlo habría escrito 0 (semántica 2026-11-08) |
-| valoracion_historia | `consenso_tag` / `consenso_suma` | **Copia** de `market` el día de la foto, no un cálculo. Existe para `encartera` Y y N; **NULL en el resto del universo**, que no tiene Señal calculada (semántica 2026-11-23) |
-| valoracion_historia | `eje_dividendo` | **0 = no paga**, es una nota medida. **NULL = sin dato**. No se promedian como lo mismo (semántica 2026-11-23). En la primera foto el 0 lo decidía el trailing de Yahoo, que viene en 0 para empresas que pagan: 194 filas en 0, y al menos 126 eran falta de dato o pagaban. **Desde el 2026-11-23 lo decide el historial** (`_paga_dividendo`, ver `categoriaActivo`) |
-| valoracion_historia | `val_cobertura` | Cobertura del dividendo por ganancia o flujo. **NULL si es infinita** (nada lo cubre: la trampa queda en `val_motivos`) **o si no se mide** (sector exento, sin dividendo) (semántica 2026-11-23) |
-| valoracion_historia | `trailingAnnualDividendRate` | `DEFAULT NULL`, **no el `'0'` de `market`**: en la foto un 0 significa "no paga" y "sin dato" queda NULL (semántica 2026-11-23) |
-| valoracion_historia | `fx_balance` | Tipo de cambio `financialCurrency → currency` con que la foto convirtió `freeCashflow` y `totalDebt`. Lo baja `tipos_de_cambio` una vez por corrida. **NULL = misma moneda o sin tasa**: en los dos casos el componente no se convirtió (creada 2026-11-25) |
-| valoracion_historia | `inst_ownership_pct` / `fh_buy_ratio` / `fh_sell_ratio` / `fh_total_value` / `new_entrants` / `full_exits` | **Copia** de `market` el día de la foto, como `inst_score` y `fh_count`. Es la única historia de los valores del 13F: `market` los pisa en cada corrida. Cada foto lleva **la regla del 13F vigente ese día**, así que un cambio de regla deja una fecha de corte. `fh_total_value` viene multiplicado por 1.000 hasta que se arregle `parse_13f_xml` (creadas 2026-11-28) |
-| valoracion_historia | `fh_call_shares` / `fh_put_shares` / `delta_call_shares` / `delta_put_shares` / `insider_ownership_pct` / `inst_top_holder` / `inst_top_holder_shares` / `sharesOutstanding` / `analyst_rec` / `analyst_mean` / `analyst_count` / `targetHighPrice` / `targetLowPrice` / `grossMargins` / `ebitdaMargins` / `categoriaActivo` | **Copia** de `market` el día de la foto, igual que las de arriba: opciones del 13F, propiedad, analistas, márgenes y categoría. La lista vive en `_COLS_HISTORIA_EMPRESA` (`Modulos_Mysql.py`), compartida por la lectura y el insert. **Criterio: se guarda lo que no se puede volver a bajar**; precio, volumen y dividendos se reconstruyen desde Yahoo y no entran. Las cantidades de acciones van en `bigint`, como `volume` en `market` (creadas 2026-11-28) |
+Qué significa cada columna y la regla que sale de eso. El caso que lo destapó, lo medido, las fechas y las
+reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columnas.md`.
 
-**Reglas que salen de los casos.** Mediciones, casos y reversiones: `20-Proyecto/ref-bd-columnas.md`.
+**`market`**
 
-- **`market.encartera`:** la bajan los dos caminos de baja de `update_inversion`: `baja()`, cuando el broker deja de
-  reportar el símbolo, y `update()`. El criterio es `position == 0`, no el valor: el dust queda vivo a propósito.
-  `buscar_ticker` sin coincidencia devuelve la última fila, así que quien lo llama mira `found`.
-- **`market.inst_ownership_pct` / `inst_score`:** un escritor por columna. `sync_institutional` (Yahoo) escribe el
-  ownership; `sync_13f_scores` lo lee para su término del 40% y escribe solo el score. El ratio propio del 13F no se
-  usa: el agregado duplica acciones. La frescura del ownership es el `last_run` de `Agente_InstitucionalScore` en
-  `tmp/agents_schedule.json`: hasta 24 h calcula, de 24 a 48 h difiere sin escribir, pasadas 48 h calcula y loguea
-  ERROR. Si el JSON no se lee, no difiere.
-- **`market.categoriaActivo`:** una descarga vacía o una valoración que no decide nunca la degrada: se conserva la
-  vigente, y `'N'` solo se asigna a quien no tiene ninguna. Si paga lo decide `_paga_dividendo(traza, dividendRate)`,
-  nunca el trailing de Yahoo. `categoria_update` se sella siempre, aunque falle, para que la rotación avance.
-- **`categoriaActivo = 'C'`:** los filtros por categoría son listas negras, así que `'C'` se agrega query por query.
-  La Rotación de cripto divide por `marketCap`, porque el volumen de Yahoo viene en USD, y tiene umbrales propios.
-- **`trazaplan.costobase`:** columna muerta. El costo base del paso es `tinversion`.
-- **`order_trader.sync_broker`:** `status` dice qué contestó el broker; `sync_broker`, si la fila es fiable.
-  `SIN_CONFIRMAR` cuenta como comprometida para el gate H5. `resolve_unconfirmed_orders(client, vehiculo)` la cruza
-  por símbolo y disparo (`json_detalle.resultado.stop_final`, tolerancia 0,5%) y a la hora la marca `HUERFANA`.
-- **`diaria_performance.Dividends`:** devengo en fecha ex. Contra el extracto de IB se compara con el mes desplazado.
-- **`dedup_key`** (`symbol_decision_history`, `incidencias`): la parte estable del hecho, nunca el mensaje. Sin clave
-  es un hecho único y no se agrupa.
-- **`incidencias`:** el único punto de entrada es `DataHub.add_alert()` → `BDsystem.insert_incidencia()`. `leida`
-  cierra el grupo, `registrar=False` manda sin dejar fila y `renotify` reenvía pasado el plazo. El plazo lo mide
-  `TIMESTAMPDIFF` dentro de MySQL: quien sella la fecha y quien la mide usan el mismo reloj.
+- **`timestamp` es la última modificación por cualquier motivo, precio incluido.** Para saber cuándo se recalculó
+  algo están `inst_update` (corrida de `sync_13f_scores` con dato real; los `skipped` quedan NULL) y
+  `categoria_update`.
+- **`encartera`:** posición viva de esa cuenta. `'Y'` la pone `dividends_en_market_stock`; `'N'`, los dos caminos de
+  baja de `update_inversion` (`baja()` y `update()`), con `position == 0`: el dust queda vivo a propósito. NULL es
+  que nunca estuvo en cartera. `buscar_ticker` sin coincidencia devuelve la última fila: quien lo llama mira `found`.
+- **`reingreso = 'N'`:** ex-cartera que no queremos de vuelta; `select_candidatos_ia` no la propone. La pone una
+  persona con `set_reingreso` (menú de Symbol del Screener), solo sobre `encartera = 'N'`, y recomprar la borra. Al
+  quitarla, `reingreso_motivo` vuelve a NULL y `reingreso_update` queda sellada.
+- **`inst_ownership_pct` / `inst_score`, un escritor por columna:** `sync_institutional` escribe el ownership de Yahoo
+  (puede pasar de 1; la UI lo acota a 100%) y `sync_13f_scores` lo lee para su término del 40% y escribe solo el
+  score, que no tiene techo. El ratio propio del 13F no se usa: el agregado duplica acciones. La frescura del
+  ownership es el `last_run` de `Agente_InstitucionalScore`: hasta 24 h calcula, de 24 a 48 h difiere sin escribir,
+  pasadas 48 h calcula y loguea ERROR. Si `tmp/agents_schedule.json` no se lee, no difiere.
+- **`consenso_suma` NULL es "no se emitió Señal":** menos de `MIN_VOTOS_SENAL` votos con dato (`— S/D`), o fuera de
+  la cartera y la ex-cartera, que es lo único que calcula `refresh_consenso_tags`. Un 0 entraría al modelo Buy
+  (`load_consenso_features`) como una Señal neutral medida.
+- **`categoriaActivo` mezcla cómo se valúa (`I`/`S`/`N`) y qué es el activo (`X` fondo, `C` par cripto).** Es
+  `NOT NULL`: el `insert` escribe `'N'` si el llamador la omite. `I`/`S` sale de `valoracion_historial`, y si paga lo
+  decide `_paga_dividendo(traza, dividendRate)`, nunca el trailing de Yahoo. Una descarga vacía o una valoración que
+  no decide nunca la degrada; `'N'` solo se asigna a quien no tiene ninguna. `categoria_update` se sella siempre,
+  aunque falle, para que la rotación avance.
+- **`'C'` se agrega query por query:** los filtros por categoría son listas negras. En un par, `lastPrice` sale de
+  `regularMarketPrice`, `sharesOutstanding` y `floatShares` son el supply total y el circulante, y el volumen viene en
+  USD: la Rotación de cripto divide por `marketCap` y tiene umbrales propios.
+- **Los conteos van en `bigint`** (`volume`, `averageVolume`, las acciones de `valoracion_historia`): `float` es
+  exacto solo hasta 2^24.
+
+**`valoracion_historia`**
+
+- **Lo que viene de `market` es copia del día de la foto, no un cálculo.** La lista es `_COLS_HISTORIA_EMPRESA`
+  (`Modulos_Mysql.py`), compartida por la lectura y el insert: entra lo que no se puede volver a bajar; precio,
+  volumen y dividendos se reconstruyen desde Yahoo. Cada foto lleva la regla del 13F de ese día. `fh_total_value`
+  viene multiplicado por 1.000 hasta que se arregle `parse_13f_xml`.
+- **Un 0 medido y un NULL sin dato no se promedian como lo mismo:** `eje_dividendo` 0 es "no paga" según el
+  historial; `trailingAnnualDividendRate` es `DEFAULT NULL`, no el `'0'` de `market`; `val_cobertura` NULL es
+  cobertura infinita (la trampa queda en `val_motivos`) o no medida; `fx_balance` NULL es misma moneda o sin tasa, y
+  en los dos casos el componente no se convirtió.
+
+**13F, órdenes y alertas**
+
+- **`fund_filings.processed`:** `0` en cola, `1` cargado, `2` no cargable y no se reintenta (sin XML en disco o
+  fondo no registrado). Sin el 2 el filing se recorre en cada corrida sin avanzar.
+- **`order_trader.sync_broker`:** si la fila es fiable, independiente de `status`, que es lo que contestó el broker.
+  `SIN_CONFIRMAR` cuenta como comprometida para el gate H5. `resolve_unconfirmed_orders(client, account, vehiculo)`
+  la cruza por símbolo y disparo (`json_detalle.resultado.stop_final`, tolerancia 0,5%) y a la hora la marca
+  `HUERFANA`.
+- **`dedup_key`** (`symbol_decision_history`, `incidencias`): la parte estable del hecho, nunca el mensaje; NULL es un
+  hecho único que no se agrupa. `veces` y `primera_vez` colapsan las repeticiones consecutivas en la fila.
+- **`incidencias`:** entra solo por `DataHub.add_alert()` → `BDsystem.insert_incidencia()`. `leida` cierra el grupo,
+  `registrar=False` manda sin dejar fila y `renotify` reenvía pasado el plazo. El reloj es `notificado`, el último
+  envío real (NULL notifica), y el plazo lo mide `TIMESTAMPDIFF` dentro de MySQL: quien sella y quien mide usan el
+  mismo reloj.
+
+**Cartera y libro**
+
 - **`inversion` guarda siempre USD.** La conversión vive en `posicion_a_usd()`; `divisa` y `factor_cambio` registran
   la ya aplicada, no la pendiente.
 - **`inversion.dgyp`:** total diario de la posición contra `previousClose`, con `open` de respaldo. En el panel de
@@ -383,16 +380,28 @@ en `funds`) están en `20-Proyecto/ref-bd-columnas.md` § "Índices únicos".
   `update_symbol_en_positions(..., solo_portfolio=True)`. El dividendo del panel es el total anual de la posición, y
   `p["dividendo"]` sigue siendo por acción. Lo calcula `TickerInfo.dividendo_yfinance` en los dos caminos; en un ETF,
   sin `previousClose`, usa el `mktPrice` de IB. El respaldo de yfinance lo decide `DataHub.ws_stock_connected`.
-- **`inversion.conid`:** el listado donde operó esa cuenta; `select_inversion()` filtra por `account`. En FCI es el
-  `codCAFCI`.
-- **`inversion.deuda`:** solo la deuda de Binance por posición. La consolidada es `DataHub.manager_GyP[v]["Debit"]`.
-- **`ib_flex_trades.exec_id`:** cruza contra `booktrading.idtrans` desde el 2024-04-02. IB llama
+- **`inversion.conid`:** el listado donde operó esa cuenta, no "el" conid del ticker, que cotiza en varias bolsas;
+  `select_inversion()` filtra por `account`. En FCI es el `codCAFCI`.
+- **`inversion.deuda`:** solo la deuda de Binance por posición, así que `SUM(deuda)` no es la de la cartera. La
+  consolidada es `DataHub.manager_GyP[v]["Debit"]`.
+- **`booktrading.basico`:** costo medio después del hecho, solo con el libro: `(nw_producto - importe) / resto`. Lo
+  consume Crypto manual; Stock lee el costo de IB. `recalculate_cost_chain` sella también `otros_activos.avgcost`. La
+  deduplicación va por `idtrans` con `symbol`, nunca por hash, que incluye `fechahora`.
+- **`booktrading.sell`:** `cantidad - sell` es lo vivo solo si `activa = 'Y'`; toda query que lea la columna filtra
+  por `activa`.
+- **`ib_flex_trades.exec_id`:** lo único que cruza contra `booktrading.idtrans`, desde el 2024-04-02. IB llama
   `exists_bt_trade_by_idtrans` sin `symbol`; Binance, con `symbol`, porque numera por par.
-- **`fin_*`:** todo consumidor que agrupe por período usa `FinanceScreen._SQL_FECHA`. El grupo de una categoría lo
-  decide `category_type`, y su clase de gasto, `expense_class`.
-- **`booktrading.basico`:** el libro descuenta del libro: `(nw_producto - importe) / resto`. La deduplicación va por
-  `idtrans` con `symbol` (Stock, ETF y Crypto), nunca por hash, que incluye `fechahora`. `recalculate_cost_chain`
-  sella también `otros_activos.avgcost`.
+- **`diaria_performance.Dividends`:** devengo en fecha ex. Contra el extracto de IB se compara con el mes desplazado.
+- **`trazaplan.costobase`:** columna muerta. El costo base del paso es `tinversion`.
+
+**Finanzas**
+
+- **Todo consumidor que agrupe por período usa `FinanceScreen._SQL_FECHA`**, `COALESCE(billing_date, date)`:
+  `billing_date` es el cierre del resumen que cobra la fila, y NULL si la fecha del movimiento ya es la del cobro.
+- **`fin_categories`:** el grupo lo decide `category_type`, y la clase de gasto, `expense_class`: `fixed` +
+  `variable` son el costo de vida base, `extraordinary` se promedia aparte, NULL si no es gasto.
+- **`fin_accounts.tracked_since`:** antes de esa fecha un mes vacío no es hueco de carga. El default 2026-01-01 es el
+  piso del módulo, no la apertura de la cuenta.
 
 ### Monitoreo del schema
 `MyNode/server-api/lib/schemaHealth.js` es la única implementación: índices sin uso, full scans y buffer pool. La
@@ -491,7 +500,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `Class_IA_modelos`, `scalar_features`, etiquetado IA | `20-Proyecto/ref-modelos-ia.md` |
 | `ConvergIA/Scanner_Sentimiento`, `Interprete_Sentimiento`, `ThemeMapper` | `20-Proyecto/design-sentimiento.md` |
 | Agentes nuevos / `AGENTES_SCHEDULE` | sección "Patrón para agregar un nuevo agente" en este archivo |
-| Cualquier columna de la tabla "Columnas con semántica propia" | esa sección en este archivo + `20-Proyecto/ref-bd-columnas.md` |
+| Cualquier columna de "Columnas con semántica propia" | esa sección en este archivo + `20-Proyecto/ref-bd-columnas.md` |
 | `MarketScreen.insert` / `update` / `select`, índices de la BD | sección "Base de datos" en este archivo + `20-Proyecto/ref-bd-columnas.md` § "Índices únicos" |
 | `add_alert`, `insert_incidencia`, tab Alertas | sección "Columnas con semántica propia" en este archivo + `20-Proyecto/ref-bd-columnas.md` § incidencias |
 | `load_target_prices`, `api_vehiculo_iteractive`, columna Objetivo | `20-Proyecto/ref-precio-objetivo.md` + sección "Precio objetivo" en este archivo |
