@@ -455,35 +455,33 @@ Pasos, assets y notas del release: `20-Proyecto/ref-release.md`. Se lee entero a
 
 ## Obsidian — flujo de co-work
 
-Vault: `C:\Users\InversionesWildaga\Documents\MyObsidian\AppOO\`
-- `10-Memoria/` → junction a `.claude/.../memory/` (mismos archivos que Claude lee/escribe)
-- `20-Proyecto/` → junction a `AppOO/Doc/`
+Vault: `C:\Users\InversionesWildaga\Documents\MyObsidian\AppOO\`. `10-Memoria/` es junction a la memoria de Claude
+(`.claude/.../memory/`, los mismos archivos que Claude lee y escribe) y `20-Proyecto/` a `AppOO/Doc/`. Los docs se
+comitean en el repo del vault, aparte del commit de código: que sean dos repos no los hace dos tareas.
 
 ### Checklist al INICIAR sesión
 
-Claude debe ejecutar estos pasos antes de responder al primer mensaje de trabajo:
+Antes de responder al primer mensaje de trabajo:
 
-1. Leer `00-Home.md` → verificar estado actual de módulos y links relevantes
-2. Leer `10-Memoria/MEMORY.md` → ya cargado como contexto automático, confirmar que es coherente con lo anterior
-3. Antes de editar un repo que puede tener otra sesión Claude trabajando en paralelo (AppOO, vault Obsidian, `MyNode/server-api`) → correr `git log -3` / `git status` en ese repo primero. Si hay commits recientes que esta sesión no generó, revisar qué cambió antes de seguir editando — evita duplicar trabajo o pisar cambios. Repetir el chequeo cada vez que la sesión pasa a tocar un repo distinto, no solo al inicio. Caso real: 2026-07-12, una sesión VS Code comiteó cambios de OAuth junto con la implementación de `get_schema_health`/`get_slow_queries` que esta sesión acababa de escribir en `MyNode/server-api` — sin pérdida, pero por casualidad de timing, no por chequeo previo.
+1. Leer `00-Home.md`: estado de los módulos y links relevantes.
+2. Confirmar que `MEMORY.md`, que se carga solo, es coherente con eso.
+3. **Antes de editar un repo que puede tener otra sesión en paralelo** (AppOO, el vault, `MyNode/server-api`), correr
+   `git status` y `git log -3`. Si hay commits que esta sesión no generó, revisar qué cambiaron antes de seguir: evita
+   duplicar trabajo o pisar cambios. El chequeo se repite cada vez que la sesión pasa a otro repo.
 
 ### Checklist al COMITEAR
 
-Se ejecuta en **cada `git commit`**, no al final de la sesión — una sesión puede tener
-varios commits y el último no es más importante que el primero.
+Se ejecuta en **cada `git commit`**, no al final de la sesión: el último commit no vale más que el primero.
 
-1. **¿El commit cambia el comportamiento descrito en algún doc?** → actualizar el doc en el
-   MISMO commit lógico (ver mapa abajo). Un doc que describe código que ya no existe es peor
-   que no tener doc: las decisiones de subir a PROD se leen desde ahí.
-2. ¿Quedó algún acuerdo de UI/columnas sin registrar?
-3. ¿Hay ideas o decisiones relevantes para guardar en memoria?
-4. ¿Todos los cambios de código tienen su contraparte en datos (header + valor en mismo orden)?
-5. ¿Se documentaron nuevos índices o cambios en la BD?
-6. Si `00-Home.md` quedó desactualizado → actualizarlo (módulos nuevos, estado cambiado)
-
-**Regla de oro del punto 1:** si un hallazgo previo quedó registrado como *resuelto* y este
-commit lo revierte o lo cambia de enfoque, **anotar la reversión con el motivo**, no borrar la
-entrada. Sin eso, la próxima lectura parece una regresión.
+1. **¿El commit cambia el comportamiento que describe un doc?** El doc se actualiza en el mismo commit lógico, según
+   el mapa de abajo. Un doc que describe código que ya no existe es peor que no tener doc: las decisiones de subir a
+   PROD se leen desde ahí.
+2. **¿Revierte o cambia de enfoque algo registrado como resuelto?** Se anota la reversión con el motivo y la entrada
+   no se borra. Sin eso, la próxima lectura parece una regresión.
+3. ¿Quedó sin registrar un acuerdo de UI o de columnas, un índice nuevo o un cambio de la BD?
+4. ¿Una tabla de UI con el encabezado y la fila armados por separado los dejó en el mismo orden?
+5. ¿Hay una decisión que guardar en la memoria?
+6. ¿`00-Home.md` quedó desactualizado: módulo nuevo, estado cambiado?
 
 #### Mapa código → doc
 
@@ -496,7 +494,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `readCSV_sell`, `get_top_sell`, `csv_OptionSales_write`, `oportunidades_*` | `20-Proyecto/ref-oportunidades.md` |
 | `DataHub` (class vars, config, `gains_config`) | `20-Proyecto/ref-datahub.md` |
 | `Class_Screener`, consenso, votos | `20-Proyecto/ref-consenso.md` + sección "Screener y Consenso" en este archivo |
-| `Class_tradingBot`, `Class_BotCryptoUI` | `20-Proyecto/spec-botcrypto.md` |
+| `Class_BotCryptoUI` (`TradingBotSpot`, `BotManager`) | `20-Proyecto/spec-botcrypto.md` |
 | `Class_IA_modelos`, `scalar_features`, etiquetado IA | `20-Proyecto/ref-modelos-ia.md` |
 | `ConvergIA/Scanner_Sentimiento`, `Interprete_Sentimiento`, `ThemeMapper` | `20-Proyecto/design-sentimiento.md` |
 | Agentes nuevos / `AGENTES_SCHEDULE` | sección "Patrón para agregar un nuevo agente" en este archivo |
@@ -515,6 +513,3 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `sync_market`, `cleanup_market`, `_motivo_fuera_de_universo`, `dividendo_maduro`, `Agente_CleanupMarket` | sección "Universo de `market`" en este archivo + `20-Proyecto/spec-consenso.md` § "Limpieza" |
 | `version.py`, `buildExe.bat`, `AppTest/export_hijo.bat` | `20-Proyecto/ref-release.md` + sección "Procedimiento de release" en este archivo |
 | Cualquier hallazgo de la revisión Opus (H1–H10) | `30-Gestion/resultado-revision-opus-preservation-gainscapture.md` + `30-Gestion/BACKLOG.md` |
-
-Los docs viven en `AppOO/Doc/` (= `20-Proyecto/` del vault vía junction) y se comitean en el
-repo del vault, aparte del commit de código. Que sean dos repos no los hace dos tareas.
