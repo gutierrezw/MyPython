@@ -433,43 +433,14 @@ Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
 
 ## Procedimiento de release
 
-Antes de taggear un release, siempre actualizar `version.py`:
+Pasos, assets y notas del release: `20-Proyecto/ref-release.md`. Se lee entero antes de taggear.
 
-```python
-VERSION = "10.x.x"
-RELEASE_DATE = "YYYY-MM-DD"
-```
-
-Luego el flujo completo:
-1. Actualizar `version.py` → commit
-2. `git tag -a vX.X.X -m "vX.X.X — descripción"`
-3. `git push && git push --tags`
-4. `gh release create vX.X.X --title "AppOO vX.X.X" --notes "..." --repo gutierrezw/MyPython`
-5. `buildExe.bat` → genera el binario
-6. `AppTest\export_hijo.bat` → empaqueta versión hijo (genera `deploy\setup_hijo\` y `deploy\AppOO_hijo\`)
-7. `gh release upload vX.X.X <archivos> --repo gutierrezw/MyPython --clobber`
-
-### Contenido obligatorio de cada release
-
-**GitHub release notes** deben incluir (con los ajustes de la versión actual):
-- Sección `### Novedades` — cambios de esta versión
-- Sección `## Instalacion — Version Hijo` — pasos completos: MySQL, BD, profiles, credenciales, Binance, TradingView
-
-**Assets a subir** (generados por `export_hijo.bat`):
-- `AppOO_hijo.zip`
-- `README.txt` (actualizar URL y sección Novedades antes de correr export_hijo.bat)
-- `hijo_estructura.sql`
-- `hijo_datos.sql`
-- `config_import.json.template`
-- `run_binance_import.py`
-- `tv_panel.js`
-
-**`AppTest\README.txt`** — actualizar antes de cada release:
-- URL del release (sección 0)
-- Sección `NOVEDADES vX.X.X` al pie
-
-**Tablas nuevas** — si se creó alguna tabla nueva en el release, verificar que esté incluida
-en el `mysqldump` de `export_hijo.bat` (paso `[3/4] Exportando estructura BD`).
+- **`version.py` (`VERSION`, `RELEASE_DATE`) se actualiza y se comitea antes del tag.**
+- **`fin_banks` no entra en los datos del paso `[4/4]` de `export_hijo.bat`:** guarda el login de los bancos, el
+  repo es público y `mysqldump` no puede excluir columnas. Un `hijo_datos.sql` generado antes del 2026-11-29 no se
+  sube: se regenera.
+- **Toda tabla creada desde el último release entra en el `mysqldump` del paso `[3/4]` de `export_hijo.bat`.** La
+  lista se escribe a mano, así que una tabla nueva no entra sola.
 
 ---
 
@@ -533,6 +504,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `trailingAnnualDividendRate`, `freeCashflow`, `totalDebt`, o cualquier cociente contra `lastPrice`/`marketCap` | sección "Moneda de los datos de Yahoo" en este archivo + `20-Proyecto/plan-valoracion.md` § 0.5 y § 0.6 |
 | `valoracion_radar`, `sync_valoracion_semanal`, `Agente_ValoracionSemanal`, tabla `valoracion_historia` | `20-Proyecto/plan-valoracion.md` (Estado, § 5 y § 9) |
 | `sync_market`, `cleanup_market`, `_motivo_fuera_de_universo`, `dividendo_maduro`, `Agente_CleanupMarket` | sección "Universo de `market`" en este archivo + `20-Proyecto/spec-consenso.md` § "Limpieza" |
+| `version.py`, `buildExe.bat`, `AppTest/export_hijo.bat` | `20-Proyecto/ref-release.md` + sección "Procedimiento de release" en este archivo |
 | Cualquier hallazgo de la revisión Opus (H1–H10) | `30-Gestion/resultado-revision-opus-preservation-gainscapture.md` + `30-Gestion/BACKLOG.md` |
 
 Los docs viven en `AppOO/Doc/` (= `20-Proyecto/` del vault vía junction) y se comitean en el
