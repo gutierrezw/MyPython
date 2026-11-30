@@ -134,14 +134,12 @@ class ClassAgenteIA:
         modelo = BDsystem.get_modelo_ia(modelo="modelo_sellv01")
         modelo_config = json.loads(modelo["paramts"].decode("utf-8"))
         self.Sellumbral = modelo_config.get("umbral_sell", 0.50)
-        self.SellumbralObserv = modelo_config.get("umbral_observacion", 0.35)
         self.modo_etiquetado_sell = modelo_config.get("modo_etiquetado", False)
 
         # variables Modelo buy
         modelo = BDsystem.get_modelo_ia(modelo="modelo_buyv01")
         modelo_config = json.loads(modelo["paramts"].decode("utf-8"))
         self.Buyumbral = modelo_config.get("umbral_buy", 0.65)
-        self.BuyumbralObserv = modelo_config.get("umbral_observacion", 0.35)
         self.modo_etiquetado_buy = modelo_config.get("modo_etiquetado", False)
 
         # Asigna Nombre Logging
@@ -400,7 +398,6 @@ class ClassAgenteIA:
             await self.evaluar_oportunidades_sell_con_IA(
                 df_sell=df_sell,
                 umbral_venta=self.Sellumbral,
-                umbral_observacion=self.SellumbralObserv,
             )
         except Exception as e:
             self.logger.error(f"Agente_ManagerSell(): {e}")
@@ -416,7 +413,6 @@ class ClassAgenteIA:
             await self.evaluar_oportunidades_buy_con_IA(
                 df_buy=df_buy,
                 umbral_compra=self.Buyumbral,
-                umbral_observacion=self.BuyumbralObserv,
             )
         except Exception as e:
             self.logger.error(f"Agente_ManagerBuy(): {e}")
@@ -2805,7 +2801,6 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
         modelo = BDsystem.get_modelo_ia(modelo="modelo_sellv01")
         modelo_config = json.loads(modelo["paramts"].decode("utf-8"))
         self.umbral = modelo_config.get("umbral_sell", 0.50)
-        self.umbralObserv = modelo_config.get("umbral_observacion", 0.35)
 
         self._activar_telegram()
         self.after(400, self._ia_feed_refresh)
@@ -3296,7 +3291,6 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
             await self.evaluar_oportunidades_sell_con_IA(
                 df_sell=df_sell,
                 umbral_venta=self.Sellumbral,
-                umbral_observacion=self.SellumbralObserv,
             )
         except Exception as e:
             self.logger.error(f"_flush_sell_actual(): {e}")
@@ -3310,7 +3304,6 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
             await self.evaluar_oportunidades_buy_con_IA(
                 df_buy=df_buy,
                 umbral_compra=self.Buyumbral,
-                umbral_observacion=self.BuyumbralObserv,
             )
         except Exception as e:
             self.logger.error(f"_flush_buy_actual(): {e}")
@@ -3711,29 +3704,18 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
             print(f"opportunity_handler(): {e}")
 
     # Obtener oportunidades desde modelo IA
-    async def evaluar_oportunidades_sell_con_IA(self, df_sell=None, umbral_venta=0.65, umbral_observacion=0.35):
+    async def evaluar_oportunidades_sell_con_IA(self, df_sell=None, umbral_venta=0.65):
         """
-        Sistema de dos umbrales:
         - confianza >= umbral_venta (0.65): Enviar a Telegram para vender
-        - umbral_observacion <= confianza < umbral_venta (0.35-0.65): En observación
-        - confianza < umbral_observacion (0.35): Ignorar
+        - confianza < umbral_venta: no se envía; solo anota sus capas
         """
 
-        def filtrar_por_confianza(df_merged, umbral_min, umbral_max=None, estado=None):
-            """Filtra oportunidades por rango de confianza usando merge de pandas."""
-            if umbral_max is None:
-                # Solo umbral mínimo (aprobadas)
-                df_filtrado = df_merged[df_merged["confianza"] >= umbral_min].copy()
-                df_filtrado["Comentarios"] = df_filtrado["confianza"].apply(
-                    lambda c: f"Oportunity sent by Sell IA Model, confianza {c:.2f}"
-                )
-            else:
-                # Rango de umbrales (observación)
-                df_filtrado = df_merged[
-                    (df_merged["confianza"] >= umbral_min) & (df_merged["confianza"] < umbral_max)
-                ].copy()
-                if estado:
-                    df_filtrado["estado_ia"] = estado
+        def filtrar_por_confianza(df_merged, umbral_min):
+            """Filtra oportunidades por confianza mínima."""
+            df_filtrado = df_merged[df_merged["confianza"] >= umbral_min].copy()
+            df_filtrado["Comentarios"] = df_filtrado["confianza"].apply(
+                lambda c: f"Oportunity sent by Sell IA Model, confianza {c:.2f}"
+            )
             return df_filtrado
 
         try:
@@ -3759,13 +3741,8 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
                 self.logger.warning("evaluar_oportunidades_sell_con_IA(): sin prediccion")
                 return
 
-            # 1. Aprobadas para venta (confianza >= umbral_venta)
+            # Aprobadas para venta (confianza >= umbral_venta)
             aprobadas = filtrar_por_confianza(df_merged, umbral_min=umbral_venta)
-
-            # 2. En observación (umbral_observacion <= confianza < umbral_venta)
-            # observacion = filtrar_por_confianza(
-            #     df_merged, umbral_min=umbral_observacion, umbral_max=umbral_venta, estado="observacion"
-            # )
 
             # Capas 1 a 3: se anotan para toda fila del CSV, pase o no el umbral.
             # Las descartadas solo dejan rastro si ya tienen oportunidad en BD.
@@ -4010,27 +3987,18 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
             self.logger.error(f"oportunity_handler_buy(): {e}")
 
     # Obtener oportunidades de compra desde modelo IA
-    async def evaluar_oportunidades_buy_con_IA(self, df_buy=None, umbral_compra=0.65, umbral_observacion=0.35):
+    async def evaluar_oportunidades_buy_con_IA(self, df_buy=None, umbral_compra=0.65):
         """
-        Sistema de dos umbrales para Buy:
         - confianza >= umbral_compra (0.65): Enviar a Telegram para comprar
-        - umbral_observacion <= confianza < umbral_compra: En observación
-        - confianza < umbral_observacion: Ignorar
+        - confianza < umbral_compra: Ignorar
         """
 
-        def filtrar_por_confianza(df_merged, umbral_min, umbral_max=None, estado=None):
-            """Filtra oportunidades por rango de confianza usando merge de pandas."""
-            if umbral_max is None:
-                df_filtrado = df_merged[df_merged["confianza"] >= umbral_min].copy()
-                df_filtrado["Comentarios"] = df_filtrado["confianza"].apply(
-                    lambda c: f"Oportunity sent by Buy IA Model, confianza {c:.2f}"
-                )
-            else:
-                df_filtrado = df_merged[
-                    (df_merged["confianza"] >= umbral_min) & (df_merged["confianza"] < umbral_max)
-                ].copy()
-                if estado:
-                    df_filtrado["estado_ia"] = estado
+        def filtrar_por_confianza(df_merged, umbral_min):
+            """Filtra oportunidades por confianza mínima."""
+            df_filtrado = df_merged[df_merged["confianza"] >= umbral_min].copy()
+            df_filtrado["Comentarios"] = df_filtrado["confianza"].apply(
+                lambda c: f"Oportunity sent by Buy IA Model, confianza {c:.2f}"
+            )
             return df_filtrado
 
         try:
