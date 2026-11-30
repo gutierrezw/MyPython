@@ -62,7 +62,6 @@ from zipfile import ZipFile
 import pymysql
 from pymysql import connect, Error
 from dbutils.pooled_db import PooledDB
-from dateutil import parser
 from dataclasses import dataclass
 from concurrent.futures import Future, ThreadPoolExecutor
 from pandas.errors import EmptyDataError
@@ -112,7 +111,6 @@ from matplotlib.dates import (
     AutoDateLocator,
     ConciseDateFormatter,
     DateFormatter,
-    MonthLocator,
 )
 from finvizfinance.group.performance import Performance
 from finvizfinance.util import headers as finviz_headers
