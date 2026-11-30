@@ -5,12 +5,16 @@ Mide un commit, no la carpeta: `git archive` extrae sus .py a una carpeta tempor
 sin comitear, los worktrees de .claude/ y los archivos sin versionar no entran. AppTest/ queda afuera.
 radon y vulture corren por subprocess con el Python que ejecuta este script (el .venv).
 
-Uso:
-    python weekly_report.py                    mide HEAD y lo guarda
-    python weekly_report.py --commit SHA       mide un commit anterior: así se carga la serie
-    python weekly_report.py --sin-guardar      mide y muestra, sin escribir en la BD
+Lo corre una vez por mes `Agente_MetricasCodigo` vía `registrar_metricas()`, y la serie se ve en la pestaña Código
+del System. Bajo AppOO.exe no mide: el release vive en otro directorio, sin fuentes ni repo git.
 
-Un commit ya medido se reescribe. Si radon o vulture fallan, no se guarda nada.
+Uso, desde AppOO/:
+    python metricas_codigo.py                    mide HEAD y lo guarda
+    python metricas_codigo.py --commit SHA       mide un commit anterior: así se carga la serie
+    python metricas_codigo.py --sin-guardar      mide y muestra, sin escribir en la BD
+
+Un commit ya medido se reescribe. Si radon o vulture fallan, no se guarda nada. Si ningún número cambió contra la
+medición anterior tampoco: la fila repetiría la previa.
 """
 
 import argparse
@@ -27,12 +31,11 @@ import tempfile
 from collections import defaultdict
 from itertools import combinations
 
-APP_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "AppOO"))
+from Modulos_Mysql import BDsystem
+
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR = os.path.dirname(APP_DIR)
-sys.path.insert(0, APP_DIR)
-from Modulos_Mysql import BDsystem  # noqa: E402
-
-
 MIN_LINEAS_DUP = 8
 SIMILITUD_CASI = 0.75
 _ENV_UTF8 = dict(os.environ, PYTHONIOENCODING="utf-8")
@@ -64,6 +67,7 @@ _RESUMEN = (
     ("vulture_funciones", "vulture: funciones"),
     ("vulture_total", "vulture: total"),
 )
+_NO_NUMERICAS = ("commit_sha", "fecha_codigo", "detalle")
 
 
 def medir(commit: str = "HEAD") -> dict:
@@ -124,11 +128,46 @@ def medir(commit: str = "HEAD") -> dict:
     return fila
 
 
-def main():
-    def num(v) -> str:
-        texto = f"{v:,.2f}" if isinstance(v, float) else f"{v:,}"
-        return texto.replace(",", "_").replace(".", ",").replace("_", ".")
+def registrar_metricas(commit: str = "HEAD") -> dict:
+    """Mide el commit y guarda la fila: lo que llama `Agente_MetricasCodigo`. Bajo AppOO.exe no mide, y sin
+    variación contra la medición anterior no guarda."""
+    if getattr(sys, "frozen", False):
+        return {"resultado": "omitido", "motivo": "AppOO.exe: sin fuentes ni repo git"}
+    fila = medir(commit)
+    anterior = _medicion_anterior(fila)
+    if _sin_variacion(fila, anterior):
+        resultado = "sin_variacion"
+    else:
+        resultado = "guardado" if BDsystem.upsert_app_metrics(fila) else "error_bd"
+    return {
+        "resultado": resultado,
+        "commit": fila["commit_sha"][:7],
+        "contra": anterior.get("commit_sha", "")[:7],
+        "fecha": fila["fecha_codigo"],
+        "lineas": fila["lineas"],
+        "cc_promedio": fila["cc_promedio"],
+        "cc_f": fila["cc_f"],
+        "vulture_funciones": fila["vulture_funciones"],
+    }
 
+
+def formato_numero(v) -> str:
+    """Punto de miles y coma decimal; "—" sin dato. Lo usan este script y la pestaña Código del System."""
+    if v is None:
+        return "—"
+    texto = f"{v:,.2f}" if isinstance(v, float) else f"{v:,}"
+    return texto.replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def formato_delta(valor, previo) -> str:
+    """Diferencia contra la medición anterior: "=", "+n" o "-n"; "" si falta alguno de los dos."""
+    if valor is None or previo is None:
+        return ""
+    d = round(valor - previo, 2)
+    return "=" if d == 0 else f"{'+' if d > 0 else ''}{formato_numero(d)}"
+
+
+def main():
     parser = argparse.ArgumentParser(description="Mide un commit de AppOO y lo guarda en app_metrics.")
     parser.add_argument("--commit", default="HEAD", help="commit a medir (por defecto HEAD)")
     parser.add_argument("--sin-guardar", action="store_true", help="mide y muestra, sin escribir en la BD")
@@ -142,24 +181,36 @@ def main():
         salida = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, bytes) else e.stderr
         sys.exit(f"No se midió: {' '.join(map(str, e.cmd[:4]))} terminó con {e.returncode}\n{salida}")
 
-    anterior = BDsystem.select_app_metrics_anterior(fila["fecha_codigo"])
+    anterior = _medicion_anterior(fila)
     print(f"Commit {fila['commit_sha'][:7]} del {fila['fecha_codigo']}")
     if anterior:
         print(f"Contra {anterior['commit_sha'][:7]} del {anterior['fecha_codigo']}")
     for col, etiqueta in _RESUMEN:
-        valor, previo = fila[col], anterior.get(col)
-        delta = ""
-        if valor is not None and previo is not None:
-            d = round(valor - previo, 2)
-            delta = "  (=)" if d == 0 else f"  ({'+' if d > 0 else ''}{num(d)})"
-        print(f"  {etiqueta:<28}{num(valor) if valor is not None else '—':>10}{delta}")
+        delta = formato_delta(fila[col], anterior.get(col))
+        print(f"  {etiqueta:<28}{formato_numero(fila[col]):>10}{f'  ({delta})' if delta else ''}")
 
     if args.sin_guardar:
         print("Sin guardar (--sin-guardar).")
+    elif _sin_variacion(fila, anterior):
+        print(f"Sin guardar: ningún número cambió contra {anterior['commit_sha'][:7]}.")
     elif BDsystem.upsert_app_metrics(fila):
         print("Guardado en app_metrics.")
     else:
         sys.exit("No se guardó: el error de MySQL está arriba.")
+
+
+def _medicion_anterior(fila: dict) -> dict:
+    """La medición guardada justo antes del código de la fila: base del delta y de la variación. {} si no hay."""
+    return next(iter(BDsystem.select_app_metrics(antes_de=fila["fecha_codigo"], limite=1)), {})
+
+
+def _sin_variacion(fila: dict, anterior: dict) -> bool:
+    """True si ningún número de la fila cambió contra la medición anterior; sin anterior siempre hay variación.
+    Compara a 2 decimales porque `cc_promedio` vuelve de MySQL como float."""
+    def igual(a, b) -> bool:
+        return a is b if a is None or b is None else round(a - b, 2) == 0
+
+    return bool(anterior) and all(igual(v, anterior.get(c)) for c, v in fila.items() if c not in _NO_NUMERICAS)
 
 
 def _git(*args, binario: bool = False):

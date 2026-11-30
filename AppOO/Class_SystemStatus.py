@@ -31,6 +31,7 @@ from Class_IA_modelos import ModeloOportunidadesSell, ModeloOportunidadesBuy
 from Class_DashBot import Chatbot
 from Class_BrowserBridge import is_tv_server_running, restart_tv_server
 from Class_DataFrame import get_yf_status
+from metricas_codigo import formato_numero, formato_delta
 
 
 # clase paar monitorear el estado del sistema
@@ -70,6 +71,7 @@ class system_status(tk.Frame):
         self.iatrace = ttk.Frame(self.bottom, padding=(1, 1, 1, 1), style="C.TFrame")
         self.symbol_events = ttk.Frame(self.bottom, padding=(1, 1, 1, 1), style="C.TFrame")
         self.alertas = ttk.Frame(self.bottom, padding=(1, 1, 1, 1), style="C.TFrame")
+        self.metricas_codigo = ttk.Frame(self.bottom, padding=(1, 1, 1, 1), style="C.TFrame")
 
         # Frames para la derecha
         self.connect = ttk.Frame(self.right, padding=(1, 1, 1, 1), style="C.TFrame")
@@ -96,6 +98,7 @@ class system_status(tk.Frame):
         self.bottom.add(self.iatrace, text="IA Trace")
         self.bottom.add(self.symbol_events, text="Symbol Events")
         self.bottom.add(self.alertas, text="Alertas")
+        self.bottom.add(self.metricas_codigo, text="Código")
 
         self.bottom.pack(side=tk.BOTTOM, fill=tk.BOTH, ipady=0)
         self.bottom.configure(height=340)
@@ -351,6 +354,7 @@ class system_status(tk.Frame):
             self.api_cost_system()
             self.symbol_events_system()
             self.alertas_system()
+            self.metricas_codigo_system()
 
             # bloqueado hasta que mejore consumo CPU
             # self.monitor_realtime()  # Activado con optimizaciones (actualiza cada 10s)
@@ -3133,6 +3137,81 @@ class system_status(tk.Frame):
 
         except Exception as e:
             print(f"alertas_system(): {e}")
+
+    def metricas_codigo_system(self):
+        """Serie de `app_metrics`, una fila por commit y la más nueva arriba. La escribe Agente_MetricasCodigo."""
+        def _load():
+            for item in tree.get_children():
+                tree.delete(item)
+            filas = BDsystem.select_app_metrics()
+            for f in filas:
+                tree.insert("", "end", values=[_FORMATO.get(c, formato_numero)(f.get(c)) for c, _, _ in _COLS])
+            if not filas:
+                lbl_status.config(text="Código — sin mediciones en app_metrics")
+                return
+            ultima, previa = filas[0], (filas[1] if len(filas) > 1 else {})
+            deltas = " · ".join(f"{t} {formato_delta(ultima[c], previa.get(c)) or '—'}" for c, t in _DELTA)
+            lbl_status.config(
+                text=f"Código — {len(filas)} mediciones · última {ultima['commit_sha'][:7]} del "
+                f"{str(ultima['fecha_codigo'])[:10]} · {deltas}"
+            )
+
+        try:
+            # ancho mínimo para que entre el encabezado (Courier 8 de style_app); el sobrante se reparte
+            _COLS = (
+                ("fecha_codigo", "Fecha", 125),
+                ("commit_sha", "Commit", 65),
+                ("archivos", "Archivos", 70),
+                ("lineas", "Líneas", 65),
+                ("funciones", "Funciones", 78),
+                ("func_100", "> 100 lín", 78),
+                ("func_200", "> 200 lín", 78),
+                ("cc_promedio", "CC prom", 65),
+                ("cc_d", "radon D", 65),
+                ("cc_e", "radon E", 65),
+                ("cc_f", "radon F", 65),
+                ("dup_lineas", "Dup lín", 65),
+                ("rep_copia", "Copia", 55),
+                ("rep_casi", "Casi copia", 82),
+                ("vulture_funciones", "vulture func", 96),
+                ("vulture_total", "vulture total", 104),
+            )
+            _FORMATO = {"fecha_codigo": lambda v: str(v)[:16], "commit_sha": lambda v: str(v)[:7]}
+            _DELTA = (
+                ("lineas", "Líneas"),
+                ("cc_promedio", "CC"),
+                ("cc_f", "F"),
+                ("dup_lineas", "Dup"),
+                ("vulture_funciones", "vulture func"),
+            )
+            frame = self.metricas_codigo
+
+            top = tk.Frame(frame, bg="black")
+            top.pack(fill=tk.X, pady=(2, 0))
+            lbl_status = tk.Label(
+                top, text="Código — cargando...", bg="black", fg="cyan", font=("Consolas", 9, "bold")
+            )
+            lbl_status.pack(side=tk.LEFT, padx=6)
+            btn_refresh = ttk.Button(top, text="↺ Refrescar", width=10, command=_load)
+            btn_refresh.pack(side=tk.RIGHT, padx=4)
+
+            tree_frame = tk.Frame(frame, bg="black")
+            tree_frame.pack(fill=tk.BOTH, expand=True)
+            vsb = ttk.Scrollbar(tree_frame, orient="vertical")
+            vsb.pack(side=tk.RIGHT, fill=tk.Y)
+            tree = ttk.Treeview(
+                tree_frame, columns=[c for c, _, _ in _COLS], show="headings", yscrollcommand=vsb.set, height=10
+            )
+            vsb.configure(command=tree.yview)
+            for col, titulo, ancho in _COLS:
+                tree.heading(col, text=titulo)
+                tree.column(col, width=ancho, minwidth=ancho, anchor="w" if col in _FORMATO else "e", stretch=True)
+            tree.pack(fill=tk.BOTH, expand=True)
+            _load()
+
+        except Exception as e:
+            traceback.print_exc()
+            print(f"metricas_codigo_system(): {e}")
 
     def sell_ia_monitor(self, chatbot=None):
         """

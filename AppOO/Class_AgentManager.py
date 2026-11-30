@@ -36,6 +36,7 @@ from Class_customer import DataHub
 from Class_ServiciosCrypto import ServiciosCrypto
 from Class_ApiCosts import ApiCostTracker
 from Class_DataFrame import CacheHut
+from metricas_codigo import registrar_metricas
 
 
 class AgentManager:
@@ -296,6 +297,15 @@ class AgentManager:
                 self._log_stock.warning(msg)
         except Exception as e:
             self._log_stock.error(f"Agente_ValoracionSemanal(): {e}")
+
+    @wait_rate(2592000, persist=True, ventana=(0, 6), desc="Métricas de código en app_metrics (30d)", nivel=2)
+    def Agente_MetricasCodigo(self):
+        try:
+            result = registrar_metricas()
+            log = self._log_infra.error if result["resultado"] == "error_bd" else self._log_infra.warning
+            log(f"MetricasCodigo: {result}")
+        except Exception as e:
+            self._log_infra.error(f"Agente_MetricasCodigo(): {e}")
 
     @wait_rate(3600, persist=True)
     def Agente_StockBeta(self):
@@ -1636,6 +1646,7 @@ class AgentManager:
             ("Agente_AuditPortfolio", self.Agente_AuditPortfolio, 300),
             ("Agente_DividendStatusScreener", self.Agente_DividendStatusScreener, 300),
             ("Agente_ValoracionSemanal", self.Agente_ValoracionSemanal, 300),
+            ("Agente_MetricasCodigo", self.Agente_MetricasCodigo, 300),
             ("Agente_ClasificadorETF", self.Agente_ClasificadorETF, 300),
             ("Agente_ClasificadorCrypto", self.Agente_ClasificadorCrypto, 300),
             ("Agente_ApiCostTracker", self.Agente_ApiCostTracker, 300),
