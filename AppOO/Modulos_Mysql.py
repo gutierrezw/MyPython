@@ -832,7 +832,7 @@ class BDsystem:  # -------------------------------------------------------------
 
     @staticmethod
     def upsert_app_metrics(fila: dict) -> bool:
-        """Guarda una medición de `CodeAnalysis/weekly_report.py`. Un commit ya medido se reescribe
+        """Guarda una medición de `metricas_codigo.py`. Un commit ya medido se reescribe
         (`uq_app_metrics_commit`)."""
         cols = list(fila)
         conn = cursor = None
@@ -859,21 +859,27 @@ class BDsystem:  # -------------------------------------------------------------
                 conn.close()
 
     @staticmethod
-    def select_app_metrics_anterior(fecha_codigo) -> dict:
-        """Última medición de `app_metrics` con código anterior a `fecha_codigo`: la base del delta.
-        {} si no hay o si la BD falla."""
+    def select_app_metrics(antes_de=None, limite=None) -> list:
+        """Mediciones de `app_metrics`, la más nueva primero. `antes_de` deja solo el código anterior a esa
+        fecha: con `limite=1` es la base del delta. [] si no hay o si la BD falla."""
         conn = cursor = None
         try:
             conn = BDsystem.connect_dbase("select.app_metrics")
             cursor = conn.cursor()
-            cursor.execute(
-                "SELECT * FROM app_metrics WHERE fecha_codigo < %s ORDER BY fecha_codigo DESC LIMIT 1", (fecha_codigo,)
-            )
-            fila = cursor.fetchone()
-            return dict(zip([c[0] for c in cursor.description], fila)) if fila else {}
+            sql, params = "SELECT * FROM app_metrics", []
+            if antes_de is not None:
+                sql += " WHERE fecha_codigo < %s"
+                params.append(antes_de)
+            sql += " ORDER BY fecha_codigo DESC"
+            if limite is not None:
+                sql += " LIMIT %s"
+                params.append(int(limite))
+            cursor.execute(sql, tuple(params))
+            cols = [c[0] for c in cursor.description]
+            return [dict(zip(cols, fila)) for fila in cursor.fetchall()]
         except (Exception, connect.Error) as e:
-            _logger.error(f"[Mysql::select_app_metrics_anterior()]: {e}")
-            return {}
+            _logger.error(f"[Mysql::select_app_metrics()]: {e}")
+            return []
         finally:
             if cursor:
                 cursor.close()
