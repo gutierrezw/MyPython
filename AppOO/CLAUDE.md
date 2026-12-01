@@ -147,7 +147,7 @@ entran preferentes, fondos cerrados, OTC ni ETF. Lo aplican dos caminos con la m
 
 | Motivo | Cómo se decide |
 |---|---|
-| deslistado | Falta en una descarga **completa** de NASDAQ (filas ≥ total declarado) **y** Yahoo no lo cotiza: no lo devuelve, no trae `regularMarketPrice` o su `regularMarketTime` tiene más de 7 días. Con una descarga de NASDAQ incompleta no se borra ningún deslistado |
+| deslistado | Falta en una descarga **completa** de NASDAQ (filas ≥ total declarado) **y** Yahoo no lo cotiza: no lo devuelve, no trae `regularMarketPrice` o su `regularMarketTime` tiene más de 7 días, **y** su historia de precios (`yf.download`) no tiene barras en esos 7 días: el quote omite símbolos que operan (MERC). Con una descarga de NASDAQ incompleta, o una historia que no responde, no se borra ningún deslistado |
 | `otc` | `exchange == "OTC"` en `company_tickers_exchange.json` de la SEC |
 | `etf` | `quoteType in _ETF_TYPES` o `_ETF_SYMBOLS`: el mismo criterio que el panel y `audit_portfolio` |
 | `sin_sector` | Yahoo no le da sector. Así caen las preferentes, que NASDAQ lista sin "-" (BPOPM, FITBO) |
@@ -167,6 +167,10 @@ entran preferentes, fondos cerrados, OTC ni ETF. Lo aplican dos caminos con la m
   vuelve a evaluar durante 30 días un símbolo rechazado (`_EXCLUIDOS_DIAS`); sin eso bajaría Yahoo todos los días
   para los mismos símbolos. Los deslistados no se anotan ahí: el archivo distingue "salió del universo" de "dejó de
   cotizar", que la validación del plan de valoración no puede tratar igual (`plan-valoracion.md` § 9.3).
+- **Yahoo se consulta solo por la sesión de yfinance** (`yf.data.YfData()`), que resuelve cookie y crumb. Hasta el
+  2026-12-01 `cleanup_market` pedía el crumb con una sesión `requests` propia, Yahoo le contestaba 429 y la limpieza
+  abortaba sin evaluar nada (BACKLOG 109). Si no contesta ningún lote, la corrida no sigue y el panel de APIs muestra
+  Yahoo bloqueado.
 - **SEC:** User-Agent genérico (`_SEC_HEADERS`) y 0,11 s entre llamadas, por debajo del límite de 10 por segundo.
   Si el padrón de la SEC no baja, `sync_market` no inserta nada esa corrida y `cleanup_market` no evalúa `otc` ni
   `fondo_cerrado`, que necesita el cik del padrón.

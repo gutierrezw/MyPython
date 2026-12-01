@@ -266,72 +266,6 @@ def bind_tv_web_menu(
     tree.bind("<Button-1>", _on_click)
 
 
-def _yahoo_session():
-    """Obtiene cookie + crumb para autenticar requests a Yahoo Finance.
-    Nuevo flujo: fc.yahoo.com primero (cambia de autenticación Yahoo ~2024).
-    Fallback a finance.yahoo.com. Alterna query1/query2 para el crumb."""
-    _INIT_URLS = [
-        "https://fc.yahoo.com",
-        "https://finance.yahoo.com/",
-    ]
-    _CRUMB_URLS = [
-        "https://query1.finance.yahoo.com/v1/test/getcrumb",
-        "https://query2.finance.yahoo.com/v1/test/getcrumb",
-    ]
-    ua = UserAgent().random
-    session = requests.Session()
-    session.headers.update(
-        {
-            "User-Agent": ua,
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Accept-Encoding": "gzip, deflate, br",
-            "Connection": "keep-alive",
-            "Upgrade-Insecure-Requests": "1",
-        }
-    )
-    crumb = ""
-    _BACKOFF = [0, 5, 15]  # segundos de espera antes de cada intento
-    for attempt in range(3):
-        try:
-            if _BACKOFF[attempt]:
-                _logger.warning(f"[yahoo_session] backoff {_BACKOFF[attempt]}s antes de intento {attempt + 1}")
-                time.sleep(_BACKOFF[attempt])
-            # Obtener cookies — probar fc.yahoo.com primero (nuevo flujo)
-            for init_url in _INIT_URLS:
-                try:
-                    session.get(init_url, timeout=10)
-                    break
-                except Exception:
-                    continue
-            time.sleep(3)
-            session.headers.update({"Referer": "https://finance.yahoo.com/"})
-            # Intentar obtener crumb alternando entre query1 y query2
-            got_429 = False
-            for crumb_url in _CRUMB_URLS:
-                try:
-                    r = session.get(crumb_url, timeout=10)
-                    if r.ok and r.text.strip():
-                        crumb = r.text.strip()
-                        break
-                    if r.status_code == 429:
-                        got_429 = True
-                    _logger.warning(f"[yahoo_session] intento {attempt + 1} ({crumb_url[-7:]}): HTTP {r.status_code}")
-                except Exception as e:
-                    _logger.warning(f"[yahoo_session] intento {attempt + 1}: {e}")
-            if crumb:
-                break
-            if got_429 and attempt < 2:
-                _logger.warning(f"[yahoo_session] 429 detectado — esperando {_BACKOFF[attempt + 1]}s")
-        except Exception as e:
-            _logger.warning(f"[yahoo_session] intento {attempt + 1} error: {e}")
-    session.headers.update({"Accept": "application/json"})
-    if not crumb:
-        set_yf_rate_limited(600)  # 10 min — bloqueo al no obtener crumb
-        _logger.error("[yahoo_session] crumb no obtenido — las requests pueden devolver 401")
-    return session, crumb
-
-
 class Screener(tk.Frame):
     def __init__(self, master=None, account=None, colors=None, accounts=None):
         super().__init__(master)
@@ -3448,11 +3382,14 @@ def cleanup_market(account):
     se elimina.
     - Actualiza campos de quote (precio, mercado) para símbolos devueltos por Yahoo.
     - Elimina deslistados: fuera de una descarga COMPLETA de NASDAQ y sin cotización vigente en Yahoo (no devuelto,
-      sin precio o sin operar hace más de 7 días). NASDAQ solo no alcanza: CFR, BIPC, UTZ cotizan y no figuran.
+      sin precio o sin operar hace más de 7 días). NASDAQ solo no alcanza: CFR cotiza y no figura.
+      Antes de borrar lo confirma la historia de precios: el quote omite símbolos que operan (MERC, 2026-12-01).
     - Elimina lo que _motivo_fuera_de_universo rechaza (preferentes, OTC, fondos cerrados, no maduros) y lo anota
       para que sync_market no lo reinserte por _EXCLUIDOS_DIAS.
     - Completa campos vacíos (country, shortName) con datos de Yahoo Fundamentals.
-    - Batches que fallan (429 u otro error) se omiten sin eliminar nada.
+    - Batches que fallan (429 u otro error) se omiten sin eliminar nada; si no contesta ninguno, no sigue.
+    Yahoo se consulta por la sesión de yfinance (YfData), que resuelve cookie y crumb. Hasta el 2026-12-01 pedía el
+    crumb por su cuenta, Yahoo le contestaba 429 y la limpieza abortaba sin evaluar nada.
     """
     _QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
     _FUND_URL = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/{}"
@@ -3461,6 +3398,27 @@ def cleanup_market(account):
     def _chunks(lst, n):
         for i in range(0, len(lst), n):
             yield lst[i : i + n]
+
+    def _operan_en_historia(symbols, control):
+        """Los que tienen precio en los últimos 7 días según la historia de Yahoo. None si la historia no responde,
+        y eso lo dice el control: un símbolo que el quote acaba de dar por vigente."""
+        if not control:
+            return None
+        try:
+            df = yf.download(
+                " ".join(symbols + [control]), period="1mo", threads=False, progress=False, auto_adjust=True
+            )
+            cierres = df["Close"]
+        except Exception as e:
+            _logger.warning(f"cleanup_market: historia de precios no disponible ({e})")
+            return None
+        desde = (datetime.now() - timedelta(days=7)).date()
+        operan = set()
+        for sym in cierres.columns:
+            serie = cierres[sym].dropna()
+            if not serie.empty and serie.index[-1].date() >= desde:
+                operan.add(sym)
+        return operan if control in operan else None
 
     def _safe_float(val):
         try:
@@ -3478,21 +3436,6 @@ def cleanup_market(account):
             return str(val)[:10]
         except Exception:
             return None
-
-    _session, _crumb = _yahoo_session()
-    if not _crumb:
-        _logger.error("cleanup_market: Yahoo no disponible (429/sin crumb) — abortando")
-        return {
-            "total": 0,
-            "batches_ok": 0,
-            "quote_actualizados": 0,
-            "eliminados": 0,
-            "renombrados": 0,
-            "preferreds_eliminados": 0,
-            "preferreds_huerfanos": [],
-            "fuera_de_universo": {},
-            "fund_completados": 0,
-        }
 
     def _map_quote(s):
         campos = [
@@ -3536,11 +3479,7 @@ def cleanup_market(account):
     def _fetch_fundamentals(symbol):
         time.sleep(0.5)
         try:
-            resp = _session.get(
-                _FUND_URL.format(symbol),
-                params={"modules": _FUND_MODULES, "crumb": _crumb},
-                timeout=15,
-            )
+            resp = _yahoo.get(_FUND_URL.format(symbol), params={"modules": _FUND_MODULES}, timeout=15)
             resp.raise_for_status()
             data = resp.json().get("quoteSummary", {}).get("result", [{}])[0]
             sd = data.get("summaryDetail", {})
@@ -3627,6 +3566,7 @@ def cleanup_market(account):
         except Exception:
             return [], []
 
+    _yahoo = yf.data.YfData()
     market = MarketScreen()
     rows, ix = market.select(account=account, tipo="Dividends") or ([], [])
     existing = {}
@@ -3672,16 +3612,13 @@ def cleanup_market(account):
     not_found = []
     batches_ok = 0
     quote_ok = 0
+    control = None
     operado_desde = time.time() - 7 * 86400
 
     for batch in _chunks(all_symbols, 250):
         time.sleep(1.0)
         try:
-            resp = _session.get(
-                _QUOTE_URL,
-                params={"symbols": ",".join(batch), "crumb": _crumb},
-                timeout=15,
-            )
+            resp = _yahoo.get(_QUOTE_URL, params={"symbols": ",".join(batch)}, timeout=15)
             if not resp.ok:
                 _logger.warning(
                     f"cleanup_market batch skip HTTP {resp.status_code} — no se procesan {len(batch)} símbolos"
@@ -3700,6 +3637,8 @@ def cleanup_market(account):
                 if not vigente and existing.get(sym, {}).get("encartera") != "Y":
                     not_found.append(sym)
                     continue
+                if vigente:
+                    control = control or sym
                 campos, valores = _map_quote(s)
                 qt = (s.get("quoteType") or "").upper()
                 if (qt in _ETF_TYPES or sym in _ETF_SYMBOLS) and existing.get(sym, {}).get("categoriaActivo") == "N":
@@ -3715,14 +3654,34 @@ def cleanup_market(account):
             _logger.warning(f"cleanup_market batch skip ({e}) — no se procesan {len(batch)} símbolos")
             continue
 
+    if all_symbols and not batches_ok:
+        set_yf_rate_limited(600)  # el panel de APIs muestra Yahoo bloqueado
+        _logger.error("cleanup_market: Yahoo no devolvió ningún lote — abortando")
+        return {
+            "total": len(all_symbols),
+            "batches_ok": 0,
+            "quote_actualizados": 0,
+            "eliminados": 0,
+            "renombrados": 0,
+            "preferreds_eliminados": preferreds_eliminados,
+            "preferreds_huerfanos": preferreds_huerfanos,
+            "fuera_de_universo": {},
+            "fund_completados": 0,
+        }
+
     # ── Phase 2: Detectar renombres y eliminar no encontrados ────────────────
+    # El quote omite símbolos que operan (MERC, 2026-12-01): la historia de precios confirma el deslistado
+    candidatos = [s for s in not_found if nasdaq is not None and s not in nasdaq]
+    operan = _operan_en_historia(candidatos, control) if candidatos else set()
+    if operan is None:
+        _logger.warning("cleanup_market: la historia de precios no responde — no se elimina ningún deslistado")
     eliminados = 0
     renombrados = 0
     for sym in not_found:
         new_sym = None
         try:
             time.sleep(0.3)
-            r = _session.get(_QUOTE_URL, params={"symbols": sym, "crumb": _crumb}, timeout=10)
+            r = _yahoo.get(_QUOTE_URL, params={"symbols": sym}, timeout=10)
             if r.ok:
                 items = r.json().get("quoteResponse", {}).get("result", [])
                 if items and items[0].get("symbol", "").upper() != sym.upper():
@@ -3734,7 +3693,9 @@ def cleanup_market(account):
             _logger.warning(f"cleanup_market: renombrado {sym} → {new_sym} {rows}")
             existing[new_sym] = existing.pop(sym)
             renombrados += 1
-        elif nasdaq is not None and sym not in nasdaq:
+        elif sym in candidatos and operan is not None and sym in operan:
+            _logger.warning(f"cleanup_market: conservado {sym} — el quote no lo da vigente, pero operó esta semana")
+        elif sym in candidatos and operan is not None:
             market.delete(symbol=sym, account=account)
             existing.pop(sym, None)
             eliminados += 1
