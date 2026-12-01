@@ -2893,11 +2893,11 @@ class TickerInfo(MyOrders):
                 return "sin símbolos"
 
             # Cargar mapeo yfinance desde otros_activos (base_asset/quote_asset)
-            otros = BDsystem()
+            otros = PlanInversion()
             yf_map = {}  # {symbol: yf_symbol}  ej: {"ABX": "ABX.TO"}
             fx_map = {}  # {symbol: currency}    ej: {"ABX": "CAD"}
             for sym in symbols:
-                rows, found = otros.select_otros_activos(symbol=sym)
+                rows, found = otros.select_otros_activos(account=self.account, symbol=sym)
                 if found and rows:
                     row = rows[0]
                     ba = row.get("base_asset") or ""

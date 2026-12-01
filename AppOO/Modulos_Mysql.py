@@ -5045,6 +5045,12 @@ class PlanInversion(BDsystem):  # ----------------------------------------------
                 cursor.execute(qry, (f"%{descripcion}%",))
                 sql = cursor.fetchone()
 
+            elif account is not None:
+                # sin la cuenta devolvia la fila del id mas bajo: un par en dos cuentas leia la de la otra
+                qry = "SELECT * FROM otros_activos WHERE symbol = %s AND cuenta = %s;"
+                cursor.execute(qry, (symbol, account))
+                sql = cursor.fetchone()
+
             else:
                 qry = "SELECT * FROM otros_activos WHERE symbol = %s;"
                 cursor.execute(qry, symbol)
@@ -5083,7 +5089,7 @@ class PlanInversion(BDsystem):  # ----------------------------------------------
             valuesins = []
             qry = "UPDATE otros_activos SET "
 
-            found = self.select_otros_activos(account=account, symbol=symbol)
+            _, found = self.select_otros_activos(account=account, symbol=symbol)
             if found:
 
                 for keys, vals in values.items():
@@ -5254,10 +5260,6 @@ class PlanInversion(BDsystem):  # ----------------------------------------------
                 "fecupdate",
             )
             row, found = self.select_otros_activos(account=cuenta, symbol=symbol)
-
-            # Si existe pero en otra cuenta, permitir insertar para esta cuenta
-            if found and row and row[0].get("cuenta") != cuenta:
-                found = False
 
             if not found:
 

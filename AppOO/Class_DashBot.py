@@ -1978,7 +1978,9 @@ class Telegram:
         qty = detalle.get("cantidad_sell", 0) if tipo_op == "sell" else detalle.get("cantidad_buy", 0)
         price_op = detalle.get("price_market") or 0.0
         prc = price_op if price_op > last else last
-        crypto, found = self.RepositorioOportunidades.select_otros_activos(symbol=symbol)
+        crypto, found = self.RepositorioOportunidades.select_otros_activos(
+            account=op[ix.index("account")], symbol=symbol
+        )
         conid = crypto[0]["idcrypto"] if found else None
         return self.put_order(
             symbol=symbol,

@@ -1277,9 +1277,13 @@ class DatosVehivulo(TickerInfo, MyOrders):
                         # inserta position
                         if position["ticket"] > asset:
                             p = {}
-                            crypto, found = self.RepositorioOportunidades.select_otros_activos(symbol=asset)
+                            crypto, found = self.RepositorioOportunidades.select_otros_activos(
+                                account=self.account, symbol=asset
+                            )
                             if not found:
-                                crypto, found = self.RepositorioOportunidades.insert_otros_activos(symbol=asset)
+                                crypto, found = self.RepositorioOportunidades.insert_otros_activos(
+                                    symbol=asset, cuenta=self.account
+                                )
 
                             keys_asset = values["position"]
                             p["ticket"] = asset

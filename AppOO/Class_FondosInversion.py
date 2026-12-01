@@ -615,8 +615,6 @@ class ArsFondosInversion(tk.Frame):
     # define position en moneda base USD
     def _resolver_fondo_fci(self, cuenta=None, nombre=None):
         activo, found = self.RepositorioOportunidades.select_otros_activos(account=cuenta, symbol=nombre)
-        if found and activo[0].get("cuenta") != cuenta:
-            found = False
         if not found:
             _logger.error(f"_resolver_fondo_fci({cuenta}): fondo desconocido '{nombre}' - movimiento sin procesar")
             DataHub.add_alert(
