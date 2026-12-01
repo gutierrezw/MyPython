@@ -7,9 +7,7 @@ from Modulos_python import (
     datetime,
     json,
     copy,
-    itemgetter,
     threading,
-    datetime,
     timedelta,
     traceback,
     logging,
@@ -20,8 +18,6 @@ from Modulos_Mysql import RepositorioOportunidadesBuySell, DiariaCNV, FinanceScr
 from Class_customer import WidgetVehiculo, TickerInfo, DataHub
 from Modulos_Utilitarios import (
     delete_file,
-    buscar_ticker,
-    define_FileCache,
     is_numeric,
     posicion_a_usd,
     read_json_tmp,
@@ -215,7 +211,7 @@ class ArsFondosInversion(tk.Frame):
         self.counter = 1
 
         self.account_fci = [self.account_bbva, self.account_sant]
-        self.get_tasa_cambio_USDT(fiat="ARS")
+        self.get_tasa_cambio_USDT()
 
         # carga y actualiza panel treeview ------------------------------------------------------------------------
         self.ars = WidgetVehiculo(master=self.root, account="BBVA0001", vehiculo=self.vehiculo)
@@ -247,7 +243,7 @@ class ArsFondosInversion(tk.Frame):
 
             # obtiene tasa de cambio USDT-ARS
             hoy = datetime.now()
-            tasa_cambio = self.get_tasa_cambio_USDT(fiat="ARS", date=hoy.date())
+            tasa_cambio = self.get_tasa_cambio_USDT(date=hoy.date())
             _logger.warning(f"change_a_ARS: tasa_cambio={tasa_cambio}, positions={len(self.ars.positions)}")
 
             self.cus.positions = self.ars.positions
@@ -292,7 +288,7 @@ class ArsFondosInversion(tk.Frame):
                 }
 
                 # actualiza DataHub.info()
-                activo, datos, ind_update = self.cus.ts_yfinance_symbol(symbol=symbol, vehiculo=self.vehiculo)
+                self.cus.ts_yfinance_symbol(symbol=symbol, vehiculo=self.vehiculo)
                 self.cus.update_precio_DataHubInfo(symbol=symbol, conid=conid, precio=d_precio)
 
             per = costo / unprofit if unprofit > 0 else 0
@@ -637,7 +633,7 @@ class ArsFondosInversion(tk.Frame):
             conid = activo[0]["idcrypto"]
             cnv, ix, cnv_found = self.ClassCNV.select_CNV(symbol=conid)
             fc_booktrading = last[0]["factor_cambio"]
-            factor = fc_booktrading if fc_booktrading > 0 else (self.get_tasa_cambio_USDT(fiat="ARS", date=datetime.now().date()) or 1)
+            factor = fc_booktrading if fc_booktrading > 0 else (self.get_tasa_cambio_USDT(date=datetime.now().date()) or 1)
 
             # los importes se arman en ARS y los pasa a USD posicion_a_usd() al final — la division
             # por el factor no se escribe a mano campo por campo
@@ -688,8 +684,6 @@ class ArsFondosInversion(tk.Frame):
     # update self.ars.positions
     def update_FCI_en_positions(self):
         try:
-            iupdate = False
-
             for account in self.account_fci:
                 positions = []
                 activo, found = self.RepositorioOportunidades.select_otros_activos(account=account, symbol="all")
@@ -713,7 +707,6 @@ class ArsFondosInversion(tk.Frame):
                     self.RepositorioOportunidades.update_inversion(
                         account=account, vehiculo=self.vehiculo, positions=positions
                     )
-                    iupdate = True
 
             # re-escribe self.position en moneda base para que se muestre en widget
             out_positions = self.RepositorioOportunidades.select_inversion(tipoin=self.vehiculo, ticket="all")
@@ -835,7 +828,7 @@ class ArsFondosInversion(tk.Frame):
                 bbva_ord = sorted(bbva, key=lambda x: (x["Especie"], x["Fecha"]))
 
                 trader = []
-                for i, rows in enumerate(bbva_ord):
+                for rows in bbva_ord:
 
                     if rows["Moneda"] == "$":
                         values = {}
@@ -857,7 +850,7 @@ class ArsFondosInversion(tk.Frame):
                         if found:
                             cantidad = self.string_float(s=rows["Cantidad (VN)"]) * (1 if codigo == "O" else -1)
                             fecha = datetime.strptime(rows["Fecha"], "%d/%m/%Y")
-                            tasa_cambio = self.get_tasa_cambio_USDT(fiat="ARS", date=fecha.date())
+                            tasa_cambio = self.get_tasa_cambio_USDT(date=fecha.date())
 
                             values.update({"categoria": self.vehiculo})
                             values.update({"divisa": "ARS"})
@@ -911,7 +904,7 @@ class ArsFondosInversion(tk.Frame):
                 _logger.warning(f"fci_santander: archivo={self.archivo}, filas_mov={len(santa_ord)}")
 
                 trader = []
-                for i, rows in enumerate(santa_ord):
+                for rows in santa_ord:
 
                     # acepta solo Cuenta Títulos  inicada en sesison
                     if rows["Cuenta Títulos"] != self.accounTitulo:
@@ -944,7 +937,7 @@ class ArsFondosInversion(tk.Frame):
                             cantidad = CuotaParte * (1 if codigo == "O" else -1)
                             _fl = rows["Fecha_liquidación"]
                             fecha = (_fl if hasattr(_fl, "date") else datetime.strptime(str(_fl), "%d/%m/%Y"))
-                            tasa_cambio = self.get_tasa_cambio_USDT(fiat="ARS", date=fecha.date())
+                            tasa_cambio = self.get_tasa_cambio_USDT(date=fecha.date())
                             producto = ValorCuotaParte * CuotaParte
                             values.update({"categoria": self.vehiculo})
                             values.update({"divisa": "ARS"})
@@ -994,7 +987,7 @@ class ArsFondosInversion(tk.Frame):
         return account
 
     # carga de booktrading los movimientos USDT
-    def get_tasa_cambio_USDT(self, fiat="ARS", date=None):
+    def get_tasa_cambio_USDT(self, date=None):
         try:
             if date is None:
                 book, ix = self.RepositorioOportunidades.select_booktrading(
@@ -1012,7 +1005,7 @@ class ArsFondosInversion(tk.Frame):
 
                 tasa, anterior, ix = 0.0, 0.0, self.currency["heard"]
                 # recorre lista y entrega tasa, o promedio si no ubica para la fecha dada
-                for i, values in enumerate(self.currency["trader"]):
+                for values in self.currency["trader"]:
 
                     if values[ix.index("fechahora")].date() > date:
                         if anterior > 0:
@@ -1040,7 +1033,7 @@ class ArsFondosInversion(tk.Frame):
         existe = False
 
         # carga ultima tasa USDT
-        self.get_tasa_cambio_USDT(fiat="ARS")
+        self.get_tasa_cambio_USDT()
 
         bbva = self.obtener_archivo_mas_reciente(p_path=self.path, prefijo=self.aliasExcel.get("BBVA"))
         if bbva is not None:
@@ -1240,11 +1233,7 @@ def app():
     cgcolor = DataHub.cgcolor
     cchart = DataHub.cchart
     colors = DataHub.colorsk0
-    dw = DataHub.colors.get("dw")
-    dh = DataHub.colors.get("dh")
     df = DataHub.colors.get("df")
-    max_dw = root.winfo_screenwidth()
-    max_dh = root.winfo_screenheight()
 
     # actualiza dimensiones de la pantalla
     DataHub.colors["max_dw"] = root.winfo_screenwidth()
