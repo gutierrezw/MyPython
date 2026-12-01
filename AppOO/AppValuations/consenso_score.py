@@ -33,7 +33,8 @@ ACOMPAÑAR   — inst_score ≥ 0.40 AND buy_ratio ≥ 0.50 AND fh_count ≥ 20
 MANTENER    — inst_score ≥ 0.25 OR fh_count ≥ 10
 REVISAR     — resto
 
-inst_score = inst_ownership_pct * 0.40 + log(max(fh_count,1)) * 0.40 + fh_buy_ratio * 0.20
+inst_score lo calcula sync_13f_scores (Class_InstitucionalScore.py), que es la fuente de la fórmula:
+inst_ownership_pct * 0.40 + log(max(fh_count,1)) * 0.20 + fh_buy_ratio * 0.20 + flujo_neto * 0.20
 """
 
 from AppValuations.valoracion_radar import valoracion
@@ -60,11 +61,6 @@ BUY_RATIO_ACOMPANAR = 0.50
 FH_COUNT_ACOMPANAR = 20
 INST_SCORE_MANTENER = 0.25
 FH_COUNT_MANTENER = 10
-
-# inst_score blending weights
-INST_SCORE_W_YFINANCE = 0.40  # inst_ownership_pct
-INST_SCORE_W_FH_COUNT = 0.40  # log(max(fh_count, 1))
-INST_SCORE_W_BUY_RATIO = 0.20  # fh_buy_ratio
 
 # Tabla de decisión (pct = suma / n_activos)
 NIVEL_UNANIME = None  # suma == n (todos positivos)
