@@ -61,6 +61,8 @@ Mediciones, casos y el motivo de cada regla: `20-Proyecto/ref-precio-objetivo.md
 - **Crypto:** `otros_activos.objetivo` es el máximo de 52 semanas de las klines de Binance, no de Yahoo (`POL-USD` no
   resuelve). Lo persiste `Agente_ObjetivoCrypto` (24 h) con `ServiciosCrypto.sync_objetivo_cartera()`, que comparte la
   caché del panel: no pasarle `desde`. Va a la BD porque el websocket de Crypto relee `otros_activos` en cada tick.
+  Recorre las dos cuentas de Binance (`_pares_por_cuenta`): Crypto con sus pares activos de `inversion` y BotCrypto,
+  que no escribe en `inversion`, con sus filas de `otros_activos`.
 - **Punto de atención:** los máximos del ciclo cripto son de noviembre de 2025. Al salir de la ventana el objetivo baja
   solo por el paso del tiempo, y no es un defecto.
 
