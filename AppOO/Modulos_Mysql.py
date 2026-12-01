@@ -3013,7 +3013,6 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
                     COUNT(DISTINCT CASE WHEN fh.option_type = 'PUT'  THEN fh.fund_id END) AS fh_put_count,
                     SUM(CASE WHEN fh.option_type = 'CALL' THEN fh.shares ELSE 0 END) AS fh_call_shares,
                     SUM(CASE WHEN fh.option_type = 'PUT'  THEN fh.shares ELSE 0 END) AS fh_put_shares,
-                    SUM(CASE WHEN fh.option_type = 'STK'  THEN fh.shares ELSE 0 END) AS fh_total_shares,
                     COUNT(DISTINCT CASE WHEN fh.option_type = 'STK' AND fh.operation = 'NEW'
                         THEN fh.fund_id END) AS new_entrants,
                     COUNT(DISTINCT CASE WHEN fh.option_type = 'STK' AND fh.operation = 'SELL'
@@ -3042,7 +3041,6 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
                     fh_put_count,
                     fh_call_shares,
                     fh_put_shares,
-                    fh_total_shares,
                     new_entrants,
                     full_exits,
                 ) = row
@@ -3055,7 +3053,6 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
                     "fh_put_count": int(fh_put_count) if fh_put_count else 0,
                     "fh_call_shares": int(fh_call_shares) if fh_call_shares else 0,
                     "fh_put_shares": int(fh_put_shares) if fh_put_shares else 0,
-                    "fh_total_shares": int(fh_total_shares) if fh_total_shares else 0,
                     "new_entrants": int(new_entrants) if new_entrants else 0,
                     "full_exits": int(full_exits) if full_exits else 0,
                     "delta_call_shares": None,
