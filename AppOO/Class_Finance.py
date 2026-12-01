@@ -2359,6 +2359,26 @@ def parse_plan_installment(desc: str) -> tuple[int | None, int | None]:
     return None, None
 
 
+def _is_date(patron: re.Pattern, text: str) -> bool:
+    return bool(patron.match(text.strip()))
+
+
+def _words_to_lines(words: list[dict], y_tol: float = 3.0) -> list[list[dict]]:
+    """Agrupa las palabras de pdfplumber en líneas ordenadas por x: una palabra entra en la línea si su `top` está a
+    y_tol o menos del de la primera palabra de la línea."""
+    if not words:
+        return []
+    lines, current = [], [words[0]]
+    for w in words[1:]:
+        if abs(w["top"] - current[0]["top"]) <= y_tol:
+            current.append(w)
+        else:
+            lines.append(sorted(current, key=lambda x: x["x0"]))
+            current = [w]
+    lines.append(sorted(current, key=lambda x: x["x0"]))
+    return lines
+
+
 def parse_installments_due(lines: list[list[dict]], max_gap: float = 25.0) -> list[tuple[date, Decimal]]:
     """Cuotas a vencer de un resumen de tarjeta: fila de meses ('Agosto 2026' o 'SETIEMBRE/26') y el importe
     de cada mes debajo, a la misma x."""
@@ -2542,6 +2562,23 @@ def _set_billing_dates(cursor, import_id: int, closing: date | None = None) -> i
     return cursor.rowcount
 
 
+def _preview_secciones(all_rows: dict[str, list[dict]], account_ref_map: dict[str, str], linea) -> dict:
+    """Dry-run de un PDF con varias secciones (SantanderAr, CitibankUs): loguea cada fila con `linea(r)`, sin BD."""
+    stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
+    for section_key, rows in all_rows.items():
+        if not rows:
+            continue
+        _logger.info(f"\n  ── {section_key} ({account_ref_map[section_key]}) — {len(rows)} filas ──")
+        stats["rows_found"] += len(rows)
+        for r in rows:
+            if not r.get("date"):
+                stats["errors"] += 1
+                continue
+            _logger.info(linea(r))
+            stats["inserted"] += 1
+    return stats
+
+
 def apply_rules(desc: str, cursor=None, detail: str = "") -> tuple[int | None, str | None]:
     """Busca la primera regla activa coincidente para desc (y opcionalmente detail).
     Devuelve (category_id, 'rule') o (None, None)."""
@@ -2633,22 +2670,6 @@ class BbvaArTarjeta:
         cur, tot = parse_plan_installment(desc)
         return cur, tot, desc
 
-    def _is_date(self, text: str) -> bool:
-        return bool(self.RE_DATE.match(text.strip()))
-
-    def _words_to_lines(self, words: list[dict], y_tol: float = 3.0) -> list[list[dict]]:
-        if not words:
-            return []
-        lines, current = [], [words[0]]
-        for w in words[1:]:
-            if abs(w["top"] - current[0]["top"]) <= y_tol:
-                current.append(w)
-            else:
-                lines.append(sorted(current, key=lambda x: x["x0"]))
-                current = [w]
-        lines.append(sorted(current, key=lambda x: x["x0"]))
-        return lines
-
     def _classify_word(self, w: dict) -> str:
         x = w["x0"]
         if x < self.X_DESC_MIN:
@@ -2668,7 +2689,7 @@ class BbvaArTarjeta:
         with pdfplumber.open(self.pdf_path) as pdf:
             for page in pdf.pages:
                 words = [w for w in page.extract_words(x_tolerance=3, y_tolerance=3) if w["x0"] < 570]
-                lines = self._words_to_lines(words)
+                lines = _words_to_lines(words)
                 all_lines.extend(lines)
                 for line in lines:
                     text = " ".join(w["text"] for w in line)
@@ -2684,7 +2705,7 @@ class BbvaArTarjeta:
                     for w in line:
                         cols[self._classify_word(w)].append(w["text"])
                     fecha_str = " ".join(cols["fecha"]).strip()
-                    if not self._is_date(fecha_str):
+                    if not _is_date(self.RE_DATE, fecha_str):
                         continue
                     rows.append(
                         {
@@ -2704,7 +2725,7 @@ class BbvaArTarjeta:
     def _extract_cycle(self) -> dict | None:
         with pdfplumber.open(self.pdf_path) as pdf:
             words = [w for w in pdf.pages[0].extract_words(x_tolerance=3, y_tolerance=3) if w["x0"] < 570]
-        lines = self._words_to_lines(words)
+        lines = _words_to_lines(words)
         cycle = {}
         for line in lines:
             for first, second in zip(line, line[1:]):
@@ -2717,7 +2738,7 @@ class BbvaArTarjeta:
                     for w in words
                     if 0 < w["top"] - first["top"] <= 20
                     and abs(w["x0"] - first["x0"]) <= 5
-                    and self._is_date(w["text"])
+                    and _is_date(self.RE_DATE, w["text"])
                 ]
                 if fechas:
                     cycle[key] = parse_date_bbva_tc(fechas[0])
@@ -2913,9 +2934,6 @@ class BbvaArCuenta:
                 self._end_year = int(m.group(1))
                 return
 
-    def _is_date(self, text: str) -> bool:
-        return bool(self.RE_DATE.match(text.strip()))
-
     def _parse_date(self, fecha_str: str) -> date | None:
         m = re.match(r"(\d{2})/(\d{2})$", fecha_str.strip())
         if not m:
@@ -2927,19 +2945,6 @@ class BbvaArCuenta:
             return date(year, month, day)
         except ValueError:
             return None
-
-    def _words_to_lines(self, words: list[dict], y_tol: float = 3.0) -> list[list[dict]]:
-        if not words:
-            return []
-        lines, current = [], [words[0]]
-        for w in words[1:]:
-            if abs(w["top"] - current[0]["top"]) <= y_tol:
-                current.append(w)
-            else:
-                lines.append(sorted(current, key=lambda x: x["x0"]))
-                current = [w]
-        lines.append(sorted(current, key=lambda x: x["x0"]))
-        return lines
 
     def _classify_word(self, w: dict) -> str:
         x = w["x0"]
@@ -2967,7 +2972,7 @@ class BbvaArCuenta:
             _logger.info(f"  BBVA CA — período cierre: {self._end_month}/{self._end_year}")
             for page in pdf.pages:
                 words = [w for w in page.extract_words(x_tolerance=3, y_tolerance=3) if w["x0"] < 570]
-                lines = self._words_to_lines(words)
+                lines = _words_to_lines(words)
                 all_lines.extend(lines)
                 for line in lines:
                     line_text = " ".join(w["text"] for w in line)
@@ -2983,7 +2988,7 @@ class BbvaArCuenta:
                     for w in line:
                         cols[self._classify_word(w)].append(w["text"])
                     fecha_str = " ".join(cols["fecha"]).strip()
-                    if not self._is_date(fecha_str):
+                    if not _is_date(self.RE_DATE, fecha_str):
                         continue
                     concepto = " ".join(cols["concepto"]).strip()
                     if not concepto:
@@ -3177,6 +3182,8 @@ class SantanderAr:
 
     RE_DATE_DDMMYY = re.compile(r"^\d{2}/\d{2}/\d{2}$")
     RE_CUOTA_SAN = re.compile(r"^(\d{1,2})\s+de\s+(\d{1,2})$", re.IGNORECASE)
+    # tolerancia vertical de _words_to_lines en los PDF de Santander; el resto de los bancos usa la de 3 pt
+    Y_TOL = 4.0
 
     def __init__(self, pdf_path: str, dry_run: bool = False):
         self.pdf_path = pdf_path
@@ -3184,22 +3191,6 @@ class SantanderAr:
         self.file_hash = sha256_file(pdf_path)
         self._year: int = datetime.now().year
         self._balances: dict[str, list[Decimal | None]] = {k: [None, None] for k in self.ACCOUNT_REF_MAP}
-
-    def _words_to_lines(self, words: list[dict], y_tol: float = 4.0) -> list[list[dict]]:
-        if not words:
-            return []
-        lines, current = [], [words[0]]
-        for w in words[1:]:
-            if abs(w["top"] - current[0]["top"]) <= y_tol:
-                current.append(w)
-            else:
-                lines.append(sorted(current, key=lambda x: x["x0"]))
-                current = [w]
-        lines.append(sorted(current, key=lambda x: x["x0"]))
-        return lines
-
-    def _is_date(self, text: str) -> bool:
-        return bool(self.RE_DATE_DDMMYY.match(text.strip()))
 
     def _parse_date(self, text: str) -> date | None:
         m = re.match(r"(\d{2})/(\d{2})/(\d{2})$", text.strip())
@@ -3295,7 +3286,7 @@ class SantanderAr:
         with pdfplumber.open(self.pdf_path) as pdf:
             for page in pdf.pages:
                 words = [w for w in page.extract_words(x_tolerance=3, y_tolerance=3) if w["x0"] < 600]
-                lines = self._words_to_lines(words)
+                lines = _words_to_lines(words, self.Y_TOL)
                 for line in lines:
                     text = " ".join(w["text"] for w in line)
                     upper = text.upper()
@@ -3395,7 +3386,7 @@ class SantanderAr:
         for w in line:
             cols[self._classify_cuenta(w)].append(w["text"])
         fecha_str = " ".join(cols["fecha"]).strip()
-        if not self._is_date(fecha_str):
+        if not _is_date(self.RE_DATE_DDMMYY, fecha_str):
             fecha_str = last_fecha_str
         if not fecha_str:
             return last_fecha_str
@@ -3428,7 +3419,7 @@ class SantanderAr:
         for w in line:
             cols[self._classify_cuenta(w)].append(w["text"])
         fecha_str = " ".join(cols["fecha"]).strip()
-        if not self._is_date(fecha_str):
+        if not _is_date(self.RE_DATE_DDMMYY, fecha_str):
             fecha_str = last_fecha_str
         if not fecha_str:
             return last_fecha_str
@@ -3462,7 +3453,7 @@ class SantanderAr:
         for w in line:
             cols[classify(w)].append(w["text"])
         fecha_str = " ".join(cols["fecha"]).strip()
-        if not self._is_date(fecha_str):
+        if not _is_date(self.RE_DATE_DDMMYY, fecha_str):
             fecha_str = last_fecha_str
         if not fecha_str:
             return last_fecha_str
@@ -3515,7 +3506,7 @@ class SantanderAr:
         for w in line:
             cols[self._classify_debito(w)].append(w["text"])
         fecha_str = " ".join(cols["fecha"]).strip()
-        if not self._is_date(fecha_str):
+        if not _is_date(self.RE_DATE_DDMMYY, fecha_str):
             fecha_str = last_fecha_str
         if not fecha_str:
             return last_fecha_str
@@ -3571,24 +3562,14 @@ class SantanderAr:
         return txns
 
     def preview(self) -> dict:
-        stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
-        all_rows = self._extract_all()
-        for section_key, rows in all_rows.items():
-            if not rows:
-                continue
-            _logger.info(f"\n  ── {section_key} ({self.ACCOUNT_REF_MAP[section_key]}) — {len(rows)} filas ──")
-            stats["rows_found"] += len(rows)
-            for r in rows:
-                if not r.get("date"):
-                    stats["errors"] += 1
-                    continue
-                inst = f" [{r['installment_current']}/{r['installment_total']}]" if r.get("installment_current") else ""
-                _logger.info(
-                    f"  {r['date']} | {r['type']:8s} | {r.get('currency','ARS')} "
-                    f"{r['amount']:>12.2f}{inst} | {r['concepto'][:50]}"
-                )
-                stats["inserted"] += 1
-        return stats
+        def linea(r: dict) -> str:
+            inst = f" [{r['installment_current']}/{r['installment_total']}]" if r.get("installment_current") else ""
+            return (
+                f"  {r['date']} | {r['type']:8s} | {r.get('currency','ARS')} "
+                f"{r['amount']:>12.2f}{inst} | {r['concepto'][:50]}"
+            )
+
+        return _preview_secciones(self._extract_all(), self.ACCOUNT_REF_MAP, linea)
 
     def load(self, conn) -> dict:
         stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
@@ -3693,7 +3674,6 @@ class SantanderArTarjetaResumen:
     """
 
     SECTION_NAME = "santander_tc_resumen"
-    _words_to_lines = SantanderAr._words_to_lines
 
     def __init__(self, pdf_path: str, account_ref: str):
         self.pdf_path = pdf_path
@@ -3775,7 +3755,7 @@ class SantanderArTarjetaResumen:
             paginas = {0: pdf.pages[0], len(pdf.pages) - 1: pdf.pages[-1]}
             lines = []
             for _, page in sorted(paginas.items()):
-                lines.extend(self._words_to_lines(page.extract_words(x_tolerance=3, y_tolerance=3)))
+                lines.extend(_words_to_lines(page.extract_words(x_tolerance=3, y_tolerance=3), SantanderAr.Y_TOL))
             prev, curr = parse_balances(lines, x_max=500.0)
             if curr is None:
                 curr = self._total_a_pagar(pdf)
@@ -3786,7 +3766,7 @@ class SantanderArTarjetaResumen:
         cae en una hoja del medio, y solo el cierre: 'Saldo anterior' tambien titula el saldo de la cuenta que
         paga el resumen — esa linea esta en el medio y entraria como saldo de la tarjeta."""
         for page in pdf.pages:
-            for line in self._words_to_lines(page.extract_words(x_tolerance=3, y_tolerance=3)):
+            for line in _words_to_lines(page.extract_words(x_tolerance=3, y_tolerance=3), SantanderAr.Y_TOL):
                 tokens = [w["text"].replace("_", "") for w in line if w["x0"] < 500.0]
                 if "TOTAL A PAGAR" not in " ".join(tokens).upper():
                     continue
@@ -3798,7 +3778,7 @@ class SantanderArTarjetaResumen:
 
     def _extract_cycle(self) -> dict | None:
         with pdfplumber.open(self.pdf_path) as pdf:
-            lines = self._words_to_lines(pdf.pages[0].extract_words(x_tolerance=3, y_tolerance=3))
+            lines = _words_to_lines(pdf.pages[0].extract_words(x_tolerance=3, y_tolerance=3), SantanderAr.Y_TOL)
         for line in lines:
             fechas = [w["text"] for w in line if SantanderAr.RE_DATE_DDMMYY.match(w["text"])]
             if len(fechas) != 6:
@@ -3885,9 +3865,6 @@ class CitibankUs:
             self._end_month = self.MESES_EN.get(m.group(2).lower()[:3], self._end_month)
             self._end_year = int(m.group(3))
 
-    def _is_date(self, text: str) -> bool:
-        return bool(self.RE_DATE.match(text.strip()))
-
     def _parse_date(self, fecha_str: str) -> date | None:
         m = re.match(r"(\d{2})/(\d{2})$", fecha_str.strip())
         if not m:
@@ -3899,19 +3876,6 @@ class CitibankUs:
             return date(year, month, day)
         except ValueError:
             return None
-
-    def _words_to_lines(self, words: list[dict], y_tol: float = 3.0) -> list[list[dict]]:
-        if not words:
-            return []
-        lines, current = [], [words[0]]
-        for w in words[1:]:
-            if abs(w["top"] - current[0]["top"]) <= y_tol:
-                current.append(w)
-            else:
-                lines.append(sorted(current, key=lambda x: x["x0"]))
-                current = [w]
-        lines.append(sorted(current, key=lambda x: x["x0"]))
-        return lines
 
     def _classify_word(self, w: dict) -> str:
         x = w["x0"]
@@ -3949,7 +3913,7 @@ class CitibankUs:
 
             for page in pdf.pages:
                 words = [w for w in page.extract_words(x_tolerance=3, y_tolerance=3) if w["x0"] < 600]
-                lines = self._words_to_lines(words)
+                lines = _words_to_lines(words)
                 pending_row: dict | None = None  # fila abierta esperando continuación desc
 
                 for line in lines:
@@ -3990,7 +3954,7 @@ class CitibankUs:
                     fecha_str = " ".join(cols["fecha"]).strip()
                     desc = " ".join(cols["desc"]).strip()
 
-                    if not self._is_date(fecha_str):
+                    if not _is_date(self.RE_DATE, fecha_str):
                         # línea de continuación de descripción (sin fecha, sin montos)
                         if pending_row and desc and not cols["subtracted"] and not cols["added"]:
                             pending_row["concepto"] += " " + desc
@@ -4060,20 +4024,11 @@ class CitibankUs:
         return txns
 
     def preview(self) -> dict:
-        stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
-        all_rows = self._extract_all()
-        for section_key, rows in all_rows.items():
-            if not rows:
-                continue
-            _logger.info(f"\n  ── {section_key} ({self.ACCOUNT_REF_MAP[section_key]}) — {len(rows)} filas ──")
-            stats["rows_found"] += len(rows)
-            for r in rows:
-                if not r.get("date"):
-                    stats["errors"] += 1
-                    continue
-                _logger.info(f"  {r['date']} | {r['type']:8s} | USD {r['amount']:>10.2f} | {r['concepto'][:60]}")
-                stats["inserted"] += 1
-        return stats
+        return _preview_secciones(
+            self._extract_all(),
+            self.ACCOUNT_REF_MAP,
+            lambda r: f"  {r['date']} | {r['type']:8s} | USD {r['amount']:>10.2f} | {r['concepto'][:60]}",
+        )
 
     def load(self, conn) -> dict:
         stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
