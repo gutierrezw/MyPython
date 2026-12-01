@@ -11,7 +11,7 @@ import time
 
 from AppValuations.consenso_score import DIAS_HISTORIA_DIVERGENCIA_CRIPTO, divergencia_cripto, senal_cripto
 from Class_DataFrame import get_yfinance
-from Modulos_Mysql import MarketScreen, PlanInversion
+from Modulos_Mysql import BDsystem, MarketScreen, PlanInversion
 from Modulos_python import timedelta
 
 
@@ -328,27 +328,33 @@ class ServiciosCrypto:
         Se persiste en vez de calcularse en el panel porque el websocket de Crypto relee
         `otros_activos` en cada tick (`DashMain.py:250`): un valor que viviera solo en memoria
         quedaria pisado por el viejo en el mensaje siguiente.
+
+        Recorre las dos cuentas de Binance. Hasta el 2026-12-01 refrescaba solo la de la sesion, y BotCrypto se
+        quedaba con el objetivo del alta de cada par. Un par de las dos cuentas lee las klines de la cache.
         """
-        account, symbols = self._pares_activos()
-        if not symbols:
-            return {"revisados": 0, "actualizados": 0, "sin_datos": [], "detalle": f"sin pares activos para {account}"}
+        pares = self._pares_por_cuenta()
+        if not any(pares.values()):
+            return {"revisados": 0, "actualizados": 0, "sin_datos": [], "detalle": f"sin pares en {list(pares)}"}
 
-        resultado = {"revisados": len(symbols), "actualizados": 0, "sin_datos": []}
-        for symbol in symbols:
-            datos = get_yfinance(ticket=symbol, vehiculo="Crypto")
-            klines = datos[1] if datos else None
-            if klines is None or klines.empty or "High" not in klines.columns:
-                resultado["sin_datos"].append(symbol)
-                continue
+        resultado = {"cuentas": {a: len(s) for a, s in pares.items()}, "revisados": 0, "actualizados": 0,
+                     "sin_datos": []}
+        for account, symbols in pares.items():
+            for symbol in symbols:
+                resultado["revisados"] += 1
+                datos = get_yfinance(ticket=symbol, vehiculo="Crypto")
+                klines = datos[1] if datos else None
+                if klines is None or klines.empty or "High" not in klines.columns:
+                    resultado["sin_datos"].append(f"{account}:{symbol}")
+                    continue
 
-            ventana = klines.index.max() - timedelta(weeks=52)
-            maximo = float(klines.loc[klines.index >= ventana, "High"].max())
-            if not maximo > 0:
-                resultado["sin_datos"].append(symbol)
-                continue
+                ventana = klines.index.max() - timedelta(weeks=52)
+                maximo = float(klines.loc[klines.index >= ventana, "High"].max())
+                if not maximo > 0:
+                    resultado["sin_datos"].append(f"{account}:{symbol}")
+                    continue
 
-            PlanInversion().update_otros_activos(account=account, values={"objetivo": maximo}, symbol=symbol)
-            resultado["actualizados"] += 1
+                PlanInversion().update_otros_activos(account=account, values={"objetivo": maximo}, symbol=symbol)
+                resultado["actualizados"] += 1
 
         return resultado
 
@@ -439,6 +445,25 @@ class ServiciosCrypto:
         })
         return account, symbols
 
+    def _pares_por_cuenta(self):
+        """Devuelve {cuenta: pares} de las dos cuentas de Binance.
+
+        Crypto lleva su cartera en inversion y la lee _pares_activos. BotCrypto no escribe en inversion: su universo
+        son sus filas de otros_activos, las mismas que carga el bot (`_cargar_simbolos`).
+        """
+        account, symbols = self._pares_activos()
+        pares = {account: symbols} if account else {}
+        try:
+            bot = BDsystem.get_sesion_by_vehiculo("BotCrypto").get("idcuenta", "")
+        except Exception as e:
+            self._logger.error(f"_pares_por_cuenta(): sin sesion BotCrypto - {e}")
+            return pares
+
+        filas, found = PlanInversion().select_otros_activos(account=bot, symbol="all")
+        if bot and found:
+            pares[bot] = sorted({f["symbol"] for f in filas if f.get("symbol")})
+        return pares
+
     def _reparte_cuotas(self, monto, prestamos, exceso):
         """Reparte monto entre prestamos proporcional al exceso, descartando cuotas bajo el minimo.
 
@@ -468,8 +493,6 @@ class ServiciosCrypto:
 
     def _loan_config(self):
         """Lee los bloques loan y ltv de sesion.parameters(Crypto). Devuelve (loan, ltv)."""
-        from Modulos_Mysql import BDsystem  # import diferido — evita ciclo con Modulos_python chain
-
         try:
             sesion = BDsystem.get_sesion_by_vehiculo("Crypto")
             raw = sesion.get("parameters") if sesion else None
