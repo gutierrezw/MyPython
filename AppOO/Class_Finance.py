@@ -2579,6 +2579,164 @@ def _preview_secciones(all_rows: dict[str, list[dict]], account_ref_map: dict[st
     return stats
 
 
+def _load_seccion_unica(adapter, conn, con_ciclo: bool = False, parse_date=None) -> dict:
+    """Carga un PDF de una sola sección y una sola cuenta (BbvaArTarjeta, BbvaArCuenta, BbvaArAhorro).
+
+    `con_ciclo` es el resumen de tarjeta: graba cierre, vencimiento y cuotas a vencer y sella el billing_date.
+    `parse_date` es para las filas crudas que traen la fecha como texto (ver _periodo_de_pdf)."""
+    stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT id, bank_id FROM fin_accounts WHERE account_ref=%s AND is_active=1",
+        (adapter.account_ref,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        raise ValueError(f"Cuenta no encontrada: account_ref='{adapter.account_ref}'")
+    account_id, bank_id = row
+    raw_rows = adapter._extract_rows()
+    stats["rows_found"] = len(raw_rows)
+    if not raw_rows:
+        cursor.close()
+        return stats
+    cycle = adapter._extract_cycle() if con_ciclo else None
+    cursor.execute(
+        "SELECT id FROM fin_statement_imports WHERE file_hash=%s AND section=%s",
+        (adapter.file_hash, adapter.SECTION_NAME),
+    )
+    imported = cursor.fetchone()
+    if imported:
+        _logger.warning("  PDF ya importado — omitido")
+        if con_ciclo:
+            # el ciclo sí se graba: los resúmenes cargados antes de existir fin_card_cycles se recuperan re-soltándolos
+            _save_card_cycle(cursor, account_id, imported[0], cycle)
+        _fill_missing_balances(cursor, imported[0], adapter._balance_prev, adapter._balance_curr,
+                               _periodo_de_pdf(raw_rows, parse_date))
+        if con_ciclo:
+            _set_billing_dates(cursor, imported[0], cycle.get("closing") if cycle else None)
+        conn.commit()
+        cursor.close()
+        return stats
+    cursor.execute(
+        "INSERT INTO fin_statement_imports (account_id,bank_id,filename,file_hash,section,status) "
+        "VALUES (%s,%s,%s,%s,%s,'pending')",
+        (account_id, bank_id, os.path.basename(adapter.pdf_path), adapter.file_hash, adapter.SECTION_NAME),
+    )
+    conn.commit()
+    import_id = cursor.lastrowid
+    txns = _dedup_raw_descriptions(adapter._build_transactions(raw_rows, account_id, import_id, cursor))
+    for txn in txns:
+        try:
+            if _is_near_duplicate(cursor, txn):
+                stats["skipped"] += 1
+            else:
+                cursor.execute(_INSERT_TXN_SQL, txn)
+                stats["inserted" if cursor.rowcount == 1 else "skipped"] += 1
+        except Error as e:
+            _logger.error(f"  Error: {e} — {txn.get('raw_description','')[:60]}")
+            stats["errors"] += 1
+    import_id = _cerrar_import(cursor, import_id, account_id, _periodo_de_pdf(txns), stats["rows_found"],
+                               stats["inserted"], stats["skipped"], adapter._balance_prev, adapter._balance_curr)
+    if con_ciclo:
+        _save_card_cycle(cursor, account_id, import_id, cycle)
+        _set_billing_dates(cursor, import_id, cycle.get("closing") if cycle else None)
+    conn.commit()
+    cursor.close()
+    return stats
+
+
+def _load_secciones(adapter, conn, sellar_cierre: bool = False) -> dict:
+    """Carga un PDF con varias secciones (SantanderAr, CitibankUs): un import por cada sección que el PDF trae y
+    cuya cuenta existe. `sellar_cierre` sella al final el billing_date de las cuotas de todas las secciones."""
+    stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
+    cursor = conn.cursor()
+    account_ids: dict[str, int] = {}
+    bank_ids: dict[str, int] = {}
+    for section_key, acct_ref in adapter.ACCOUNT_REF_MAP.items():
+        cursor.execute("SELECT id, bank_id FROM fin_accounts WHERE account_ref=%s AND is_active=1", (acct_ref,))
+        row = cursor.fetchone()
+        if row:
+            account_ids[section_key] = row[0]
+            bank_ids[section_key] = row[1]
+        else:
+            _logger.warning(f"  Cuenta no encontrada: {acct_ref} ({section_key}) — omitida")
+
+    all_rows = adapter._extract_all()
+    stats["rows_found"] = sum(len(rows) for section_key, rows in all_rows.items() if section_key in account_ids)
+    if not stats["rows_found"]:
+        cursor.close()
+        return stats
+    import_ids: dict[str, int] = {}
+    filename = os.path.basename(adapter.pdf_path)
+    for section_key, section_name in adapter.SECTION_NAME_MAP.items():
+        if section_key not in account_ids:
+            continue
+        # una seccion que el PDF no trae no genera import: la fila quedaria processed con los contadores
+        # en 0 y el periodo en NULL, y la tabla de imports deja de decir que se cargo
+        if not all_rows.get(section_key):
+            continue
+        cursor.execute(
+            "SELECT id FROM fin_statement_imports WHERE file_hash=%s AND section=%s",
+            (adapter.file_hash, section_name),
+        )
+        ya_importado = cursor.fetchone()
+        if ya_importado:
+            _logger.warning(f"  [{section_key}] Ya importado — omitido")
+            _fill_missing_balances(cursor, ya_importado[0], *adapter._balances[section_key],
+                                   periodo=_periodo_de_pdf(all_rows[section_key]))
+            conn.commit()
+            import_ids[section_key] = -1
+            continue
+        cursor.execute(
+            "INSERT INTO fin_statement_imports (account_id,bank_id,filename,file_hash,section,status) "
+            "VALUES (%s,%s,%s,%s,%s,'pending')",
+            (account_ids[section_key], bank_ids[section_key], filename, adapter.file_hash, section_name),
+        )
+        conn.commit()
+        import_ids[section_key] = cursor.lastrowid
+
+    for section_key, rows in all_rows.items():
+        if import_ids.get(section_key) == -1:
+            continue
+        if section_key not in account_ids or section_key not in import_ids:
+            continue
+        import_id = import_ids[section_key]
+        txns = _dedup_raw_descriptions(
+            adapter._build_transactions(rows, account_ids[section_key], import_id, section_key, cursor)
+        )
+        inserted_sec = 0
+        for txn in txns:
+            try:
+                if _is_near_duplicate(cursor, txn):
+                    stats["skipped"] += 1
+                else:
+                    cursor.execute(_INSERT_TXN_SQL, txn)
+                    if cursor.rowcount == 1:
+                        stats["inserted"] += 1
+                        inserted_sec += 1
+                    else:
+                        stats["skipped"] += 1
+            except Error as e:
+                _logger.error(f"  Error: {e} — {txn.get('raw_description','')[:60]}")
+                stats["errors"] += 1
+        import_ids[section_key] = _cerrar_import(
+            cursor, import_id, account_ids[section_key], _periodo_de_pdf(txns), len(rows), inserted_sec,
+            prev=adapter._balances[section_key][0], curr=adapter._balances[section_key][1],
+        )
+        conn.commit()
+        _logger.info(f"  [{section_key}] {len(rows)} filas → {inserted_sec} insertadas")
+
+    if sellar_cierre:
+        # el sellado va fuera del bucle y sobre todas las secciones del PDF: el cierre que cobra las cuotas es del
+        # resumen entero, y así alcanza también a las secciones que ya estaban cargadas y el bucle se saltea
+        cursor.execute("SELECT id FROM fin_statement_imports WHERE file_hash = %s", (adapter.file_hash,))
+        for (sec_id,) in cursor.fetchall():
+            _set_billing_dates(cursor, sec_id)
+        conn.commit()
+    cursor.close()
+    return stats
+
+
 def apply_rules(desc: str, cursor=None, detail: str = "") -> tuple[int | None, str | None]:
     """Busca la primera regla activa coincidente para desc (y opcionalmente detail).
     Devuelve (category_id, 'rule') o (None, None)."""
@@ -2813,62 +2971,7 @@ class BbvaArTarjeta:
         return stats
 
     def load(self, conn) -> dict:
-        stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT id, bank_id FROM fin_accounts WHERE account_ref=%s AND is_active=1",
-            (self.account_ref,),
-        )
-        row = cursor.fetchone()
-        if not row:
-            raise ValueError(f"Cuenta no encontrada: account_ref='{self.account_ref}'")
-        account_id, bank_id = row
-        raw_rows = self._extract_rows()
-        stats["rows_found"] = len(raw_rows)
-        if not raw_rows:
-            cursor.close()
-            return stats
-        cycle = self._extract_cycle()
-        cursor.execute(
-            "SELECT id, status FROM fin_statement_imports WHERE file_hash=%s AND section=%s",
-            (self.file_hash, self.SECTION_NAME),
-        )
-        imported = cursor.fetchone()
-        if imported:
-            _logger.warning("  PDF ya importado — omitido")
-            # el ciclo sí se graba: los resúmenes cargados antes de existir fin_card_cycles se recuperan re-soltándolos
-            _save_card_cycle(cursor, account_id, imported[0], cycle)
-            _fill_missing_balances(cursor, imported[0], self._balance_prev, self._balance_curr,
-                                   _periodo_de_pdf(raw_rows))
-            _set_billing_dates(cursor, imported[0], cycle.get("closing") if cycle else None)
-            conn.commit()
-            cursor.close()
-            return stats
-        cursor.execute(
-            "INSERT INTO fin_statement_imports (account_id,bank_id,filename,file_hash,section,status) "
-            "VALUES (%s,%s,%s,%s,%s,'pending')",
-            (account_id, bank_id, os.path.basename(self.pdf_path), self.file_hash, self.SECTION_NAME),
-        )
-        conn.commit()
-        import_id = cursor.lastrowid
-        txns = _dedup_raw_descriptions(self._build_transactions(raw_rows, account_id, import_id, cursor))
-        for txn in txns:
-            try:
-                if _is_near_duplicate(cursor, txn):
-                    stats["skipped"] += 1
-                else:
-                    cursor.execute(_INSERT_TXN_SQL, txn)
-                    stats["inserted" if cursor.rowcount == 1 else "skipped"] += 1
-            except Error as e:
-                _logger.error(f"  Error: {e} — {txn.get('raw_description','')[:60]}")
-                stats["errors"] += 1
-        import_id = _cerrar_import(cursor, import_id, account_id, _periodo_de_pdf(txns), stats["rows_found"],
-                                   stats["inserted"], stats["skipped"], self._balance_prev, self._balance_curr)
-        _save_card_cycle(cursor, account_id, import_id, cycle)
-        _set_billing_dates(cursor, import_id, cycle.get("closing") if cycle else None)
-        conn.commit()
-        cursor.close()
-        return stats
+        return _load_seccion_unica(self, conn, con_ciclo=True)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -3084,56 +3187,7 @@ class BbvaArCuenta:
         return stats
 
     def load(self, conn) -> dict:
-        stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT id, bank_id FROM fin_accounts WHERE account_ref=%s AND is_active=1",
-            (self.account_ref,),
-        )
-        row = cursor.fetchone()
-        if not row:
-            raise ValueError(f"Cuenta no encontrada: account_ref='{self.account_ref}'")
-        account_id, bank_id = row
-        raw_rows = self._extract_rows()
-        stats["rows_found"] = len(raw_rows)
-        if not raw_rows:
-            cursor.close()
-            return stats
-        cursor.execute(
-            "SELECT id FROM fin_statement_imports WHERE file_hash=%s AND section=%s",
-            (self.file_hash, self.SECTION_NAME),
-        )
-        imported = cursor.fetchone()
-        if imported:
-            _logger.warning("  PDF ya importado — omitido")
-            _fill_missing_balances(cursor, imported[0], self._balance_prev, self._balance_curr,
-                                   _periodo_de_pdf(raw_rows, self._parse_date))
-            conn.commit()
-            cursor.close()
-            return stats
-        cursor.execute(
-            "INSERT INTO fin_statement_imports (account_id,bank_id,filename,file_hash,section,status) "
-            "VALUES (%s,%s,%s,%s,%s,'pending')",
-            (account_id, bank_id, os.path.basename(self.pdf_path), self.file_hash, self.SECTION_NAME),
-        )
-        conn.commit()
-        import_id = cursor.lastrowid
-        txns = _dedup_raw_descriptions(self._build_transactions(raw_rows, account_id, import_id, cursor))
-        for txn in txns:
-            try:
-                if _is_near_duplicate(cursor, txn):
-                    stats["skipped"] += 1
-                else:
-                    cursor.execute(_INSERT_TXN_SQL, txn)
-                    stats["inserted" if cursor.rowcount == 1 else "skipped"] += 1
-            except Error as e:
-                _logger.error(f"  Error: {e} — {txn.get('raw_description','')[:60]}")
-                stats["errors"] += 1
-        _cerrar_import(cursor, import_id, account_id, _periodo_de_pdf(txns), stats["rows_found"],
-                       stats["inserted"], stats["skipped"], self._balance_prev, self._balance_curr)
-        conn.commit()
-        cursor.close()
-        return stats
+        return _load_seccion_unica(self, conn, parse_date=self._parse_date)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -3572,92 +3626,7 @@ class SantanderAr:
         return _preview_secciones(self._extract_all(), self.ACCOUNT_REF_MAP, linea)
 
     def load(self, conn) -> dict:
-        stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
-        cursor = conn.cursor()
-        account_ids: dict[str, int] = {}
-        bank_ids: dict[str, int] = {}
-        for section_key, acct_ref in self.ACCOUNT_REF_MAP.items():
-            cursor.execute("SELECT id, bank_id FROM fin_accounts WHERE account_ref=%s AND is_active=1", (acct_ref,))
-            row = cursor.fetchone()
-            if row:
-                account_ids[section_key] = row[0]
-                bank_ids[section_key] = row[1]
-            else:
-                _logger.warning(f"  Cuenta no encontrada: {acct_ref} ({section_key}) — omitida")
-
-        all_rows = self._extract_all()
-        stats["rows_found"] = sum(len(rows) for section_key, rows in all_rows.items() if section_key in account_ids)
-        if not stats["rows_found"]:
-            cursor.close()
-            return stats
-        import_ids: dict[str, int] = {}
-        filename = os.path.basename(self.pdf_path)
-        for section_key, section_name in self.SECTION_NAME_MAP.items():
-            if section_key not in account_ids:
-                continue
-            # una seccion que el PDF no trae no genera import: la fila quedaria processed con los contadores
-            # en 0 y el periodo en NULL, y la tabla de imports deja de decir que se cargo
-            if not all_rows.get(section_key):
-                continue
-            cursor.execute(
-                "SELECT id FROM fin_statement_imports WHERE file_hash=%s AND section=%s",
-                (self.file_hash, section_name),
-            )
-            ya_importado = cursor.fetchone()
-            if ya_importado:
-                _logger.warning(f"  [{section_key}] Ya importado — omitido")
-                _fill_missing_balances(cursor, ya_importado[0], *self._balances[section_key],
-                                       periodo=_periodo_de_pdf(all_rows[section_key]))
-                conn.commit()
-                import_ids[section_key] = -1
-                continue
-            cursor.execute(
-                "INSERT INTO fin_statement_imports (account_id,bank_id,filename,file_hash,section,status) "
-                "VALUES (%s,%s,%s,%s,%s,'pending')",
-                (account_ids[section_key], bank_ids[section_key], filename, self.file_hash, section_name),
-            )
-            conn.commit()
-            import_ids[section_key] = cursor.lastrowid
-
-        for section_key, rows in all_rows.items():
-            if import_ids.get(section_key) == -1:
-                continue
-            if section_key not in account_ids or section_key not in import_ids:
-                continue
-            import_id = import_ids[section_key]
-            txns = _dedup_raw_descriptions(
-                self._build_transactions(rows, account_ids[section_key], import_id, section_key, cursor)
-            )
-            inserted_sec = 0
-            for txn in txns:
-                try:
-                    if _is_near_duplicate(cursor, txn):
-                        stats["skipped"] += 1
-                    else:
-                        cursor.execute(_INSERT_TXN_SQL, txn)
-                        if cursor.rowcount == 1:
-                            stats["inserted"] += 1
-                            inserted_sec += 1
-                        else:
-                            stats["skipped"] += 1
-                except Error as e:
-                    _logger.error(f"  Error: {e} — {txn.get('raw_description','')[:60]}")
-                    stats["errors"] += 1
-            import_ids[section_key] = _cerrar_import(
-                cursor, import_id, account_ids[section_key], _periodo_de_pdf(txns), len(rows), inserted_sec,
-                prev=self._balances[section_key][0], curr=self._balances[section_key][1],
-            )
-            conn.commit()
-            _logger.info(f"  [{section_key}] {len(rows)} filas → {inserted_sec} insertadas")
-
-        # el sellado va fuera del bucle y sobre todas las secciones del PDF: el cierre que cobra las cuotas es del
-        # resumen entero, y así alcanza también a las secciones que ya estaban cargadas y el bucle se saltea
-        cursor.execute("SELECT id FROM fin_statement_imports WHERE file_hash = %s", (self.file_hash,))
-        for (sec_id,) in cursor.fetchall():
-            _set_billing_dates(cursor, sec_id)
-        conn.commit()
-        cursor.close()
-        return stats
+        return _load_secciones(self, conn, sellar_cierre=True)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -4031,86 +4000,7 @@ class CitibankUs:
         )
 
     def load(self, conn) -> dict:
-        stats = {"inserted": 0, "skipped": 0, "errors": 0, "rows_found": 0}
-        cursor = conn.cursor()
-        account_ids: dict[str, int] = {}
-        bank_ids: dict[str, int] = {}
-        for section_key, acct_ref in self.ACCOUNT_REF_MAP.items():
-            cursor.execute("SELECT id, bank_id FROM fin_accounts WHERE account_ref=%s AND is_active=1", (acct_ref,))
-            row = cursor.fetchone()
-            if row:
-                account_ids[section_key] = row[0]
-                bank_ids[section_key] = row[1]
-            else:
-                _logger.warning(f"  Cuenta no encontrada: {acct_ref} ({section_key}) — omitida")
-
-        all_rows = self._extract_all()
-        stats["rows_found"] = sum(len(rows) for section_key, rows in all_rows.items() if section_key in account_ids)
-        if not stats["rows_found"]:
-            cursor.close()
-            return stats
-        import_ids: dict[str, int] = {}
-        filename = os.path.basename(self.pdf_path)
-        for section_key, section_name in self.SECTION_NAME_MAP.items():
-            if section_key not in account_ids:
-                continue
-            # una seccion que el PDF no trae no genera import: la fila quedaria processed con los contadores
-            # en 0 y el periodo en NULL, y la tabla de imports deja de decir que se cargo
-            if not all_rows.get(section_key):
-                continue
-            cursor.execute(
-                "SELECT id FROM fin_statement_imports WHERE file_hash=%s AND section=%s",
-                (self.file_hash, section_name),
-            )
-            ya_importado = cursor.fetchone()
-            if ya_importado:
-                _logger.warning(f"  [{section_key}] Ya importado — omitido")
-                _fill_missing_balances(cursor, ya_importado[0], *self._balances[section_key],
-                                       periodo=_periodo_de_pdf(all_rows[section_key]))
-                conn.commit()
-                import_ids[section_key] = -1
-                continue
-            cursor.execute(
-                "INSERT INTO fin_statement_imports (account_id,bank_id,filename,file_hash,section,status) "
-                "VALUES (%s,%s,%s,%s,%s,'pending')",
-                (account_ids[section_key], bank_ids[section_key], filename, self.file_hash, section_name),
-            )
-            conn.commit()
-            import_ids[section_key] = cursor.lastrowid
-
-        for section_key, rows in all_rows.items():
-            if import_ids.get(section_key) == -1:
-                continue
-            if section_key not in account_ids or section_key not in import_ids:
-                continue
-            import_id = import_ids[section_key]
-            txns = _dedup_raw_descriptions(
-                self._build_transactions(rows, account_ids[section_key], import_id, section_key, cursor)
-            )
-            inserted_sec = 0
-            for txn in txns:
-                try:
-                    if _is_near_duplicate(cursor, txn):
-                        stats["skipped"] += 1
-                    else:
-                        cursor.execute(_INSERT_TXN_SQL, txn)
-                        if cursor.rowcount == 1:
-                            stats["inserted"] += 1
-                            inserted_sec += 1
-                        else:
-                            stats["skipped"] += 1
-                except Error as e:
-                    _logger.error(f"  Error: {e} — {txn.get('raw_description','')[:60]}")
-                    stats["errors"] += 1
-            import_ids[section_key] = _cerrar_import(
-                cursor, import_id, account_ids[section_key], _periodo_de_pdf(txns), len(rows), inserted_sec,
-                prev=self._balances[section_key][0], curr=self._balances[section_key][1],
-            )
-            conn.commit()
-            _logger.info(f"  [{section_key}] {len(rows)} filas → {inserted_sec} insertadas")
-
-        cursor.close()
-        return stats
+        return _load_secciones(self, conn)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
