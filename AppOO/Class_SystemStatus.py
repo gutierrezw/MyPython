@@ -3265,7 +3265,7 @@ class system_status(tk.Frame):
                         return
 
                     sent_features = MarketScreen().load_sentiment_features(chatbot.account)
-                    df = modelo.enriquecer_con_sentimiento(df, sent_features)
+                    df = modelo.enriquecer_con_features(df, sent_features, modelo.COLS_SENTIMIENTO)
                     modelo.entrenar_modelo(df)
                     modelo.save_modelo(modelo.modelo_name)
 
