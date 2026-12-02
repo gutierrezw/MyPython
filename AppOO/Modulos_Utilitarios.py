@@ -25,6 +25,7 @@ from Modulos_python import (
     messagebox,
     subprocess,
     threading,
+    requests,
 )
 
 _SCHEDULE_LOCK = threading.Lock()
@@ -220,6 +221,30 @@ def track_claude_usage(vehiculo: str, tokens_in: int, tokens_out: int):
     entry["tokens_in"] += tokens_in
     entry["tokens_out"] += tokens_out
     write_json_tmp("claude_usage_by_key.json", data)
+
+
+def call_claude(prompt: str, api_key: str, session_key: str, logger, max_tokens: int = 500, timeout: int = 20):
+    """POST a Claude API, retorna primer bloque JSON parseado o None. Los errores van al logger del llamador."""
+    try:
+        resp = requests.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+            json={"model": "claude-haiku-4-5-20251001", "max_tokens": max_tokens,
+                  "messages": [{"role": "user", "content": prompt}]},
+            timeout=timeout,
+        )
+        if not resp.ok:
+            logger.error(f"call_claude({session_key}): HTTP {resp.status_code} — {resp.text[:200]}")
+            return None
+        usage = resp.json().get("usage", {})
+        track_claude_usage(session_key, usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+        text = resp.json()["content"][0]["text"].strip()
+        start, end = text.find("{"), text.rfind("}") + 1
+        if start >= 0 and end > start:
+            return json.loads(text[start:end])
+    except Exception as e:
+        logger.error(f"call_claude({session_key}): {e}")
+    return None
 
 
 def format_financiero(width=0, importe=0, divisa="USD"):

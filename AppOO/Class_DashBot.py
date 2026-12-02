@@ -53,7 +53,6 @@ from Modulos_python import (
     wraps,
     signal,
     traceback,
-    requests,
     threading,
 )
 
@@ -78,7 +77,7 @@ from Modulos_Utilitarios import (
     write_json_tmp,
     AGENTES_SCHEDULE,
     wait_rate,
-    track_claude_usage,
+    call_claude,
     load_vehiculo_params,
 )
 from Class_AgentManager import AgentManager
@@ -434,29 +433,6 @@ class ClassAgenteIA:
 
         except Exception as e:
             self.logger.error(f"Agente_ManagerTop10(): {e}")
-
-    def _call_claude(self, prompt: str, api_key: str, session_key: str, max_tokens: int = 500, timeout: int = 20):
-        """POST a Claude API, retorna primer bloque JSON parseado o None."""
-        try:
-            resp = requests.post(
-                "https://api.anthropic.com/v1/messages",
-                headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                json={"model": "claude-haiku-4-5-20251001", "max_tokens": max_tokens,
-                      "messages": [{"role": "user", "content": prompt}]},
-                timeout=timeout,
-            )
-            if not resp.ok:
-                self.logger.error(f"_call_claude({session_key}): HTTP {resp.status_code} — {resp.text[:200]}")
-                return None
-            usage = resp.json().get("usage", {})
-            track_claude_usage(session_key, usage.get("input_tokens", 0), usage.get("output_tokens", 0))
-            text = resp.json()["content"][0]["text"].strip()
-            start, end = text.find("{"), text.rfind("}") + 1
-            if start >= 0 and end > start:
-                return json.loads(text[start:end])
-        except Exception as e:
-            self.logger.error(f"_call_claude({session_key}): {e}")
-        return None
 
     @wait_rate(300, persist=True)
     def Agente_SyncOrders(self):
@@ -1016,7 +992,7 @@ class ClassAgenteIA:
             '{"decision": "BUY|SELL|HOLD|ALERTA", "simbolo": "TICKER_O_VACIO", '
             '"monto": 0, "motivo": "explicación en 2-3 oraciones completas: qué acción, por qué ahora, qué se espera lograr. Sin abreviaturas."}'
         )
-        result = self._call_claude(prompt, api_key, "ClaudeAPIP", max_tokens=500, timeout=20)
+        result = call_claude(prompt, api_key, "ClaudeAPIP", self.logger, max_tokens=500, timeout=20)
         return result if result and "decision" in result else None
 
     def _gains_capture_categorias(self, vehiculo, positions):
@@ -1680,7 +1656,7 @@ class ClassAgenteIA:
             f"{opciones_texto}\n"
             f'Respondé SOLO con JSON: {{"accion": "vender"|"esperar", "escenario": {enum_escenarios}, "razon": "max 120 chars"}}'
         )
-        result = self._call_claude(prompt, api_key, "ClaudeAPIP", max_tokens=200, timeout=15)
+        result = call_claude(prompt, api_key, "ClaudeAPIP", self.logger, max_tokens=200, timeout=15)
         return result if result and "accion" in result else None
 
     def _load_params(self, vehiculo):
