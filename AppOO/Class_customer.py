@@ -4102,7 +4102,7 @@ class WidgetVehiculo(TickerInfo):
 
             # bloquea sensibilidad de mouse sobre el resto de las columnas
             elif i > 0:
-                self.m_tree[i].bind("<MouseWheel>", self.disable_mousewheel)
+                self.m_tree[i].bind("<MouseWheel>", disable_mousewheel)
 
         # Vincular los eventos de selección para mas detalle
         self.m_tree[0].bind("<<TreeviewSelect>>", self.on_treeview_select)
@@ -4461,11 +4461,6 @@ class WidgetVehiculo(TickerInfo):
             print("[on_sort_treeview()]: {}".format(e))
             traceback.print_exc()
             return []
-
-    @staticmethod
-    # Función para bloquear el scroll del mouse**
-    def disable_mousewheel(event):
-        return "break"  # Evita que el evento pase al Treeview
 
     # Conectar los eventos de movimiento del mouse
     def on_mouse_wheel(self, event):
@@ -6911,9 +6906,9 @@ class CustomTreeview:
 
         # set movimientos del mouse.
         self.tree_fixed.bind("<MouseWheel>", self.on_mouse_wheel)
-        self.tree_scroll.bind("<MouseWheel>", self.disable_mousewheel)
-        self.tree_scroll.bind("<Motion>", self.disable_mousewheel)
-        self.tree_fixed.bind("<Motion>", self.disable_mousewheel)
+        self.tree_scroll.bind("<MouseWheel>", disable_mousewheel)
+        self.tree_scroll.bind("<Motion>", disable_mousewheel)
+        self.tree_fixed.bind("<Motion>", disable_mousewheel)
 
         # set selección de items
         self.tree_fixed.bind("<<TreeviewSelect>>", self.sync_fixed_selection)
@@ -7047,11 +7042,6 @@ class CustomTreeview:
         self.tree_fixed.yview_scroll(-1 * (event.delta // 120), "units")
         self.tree_scroll.yview_scroll(-1 * (event.delta // 120), "units")
         return "break"  # Evita que el evento se propague a otros widgets
-
-    @staticmethod
-    # Función para bloquear el scroll del mouse**
-    def disable_mousewheel(event):
-        return "break"  # Evita que el evento pase al Treeview
 
     # Sincronizar el scroll vertical entre los dos Treeviews.
     def on_sync_vtreeview_scroll(self, *args):
@@ -8050,6 +8040,11 @@ class ProgressBar(tk.Frame):
             return f"{sign}{abs_amount / 1_000:.1f}K"
         else:
             return f"{sign}{abs_amount:,.0f}"
+
+
+# Bloquea el scroll del mouse: "break" evita que el evento pase al Treeview. La usan WidgetVehiculo y CustomTreeview
+def disable_mousewheel(_event):
+    return "break"
 
 
 # Muestra el tipo de widget y su referencia

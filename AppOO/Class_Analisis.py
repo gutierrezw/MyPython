@@ -308,6 +308,30 @@ class AnalisisBase:
             return "red"
         return self.VALUE_FG
 
+    def obtener_resumen(self):
+        """Obtiene resumen de cartera. Lo usan Crypto y Stock; FCI lo redefine porque convierte con factor_cambio."""
+        if self.df_lotes.empty:
+            return {
+                "total_activos": 0,
+                "total_costo": 0,
+                "total_valor": 0,
+                "total_ganancia": 0,
+                "ganancia_pct": 0,
+            }
+
+        total_costo = self.df_lotes["costo_base"].sum()
+        total_valor = self.df_lotes["valor_actual"].sum()
+        total_ganancia = self.df_lotes["ganancia_abs"].sum()
+        ganancia_pct = ((total_valor / total_costo) - 1) * 100 if total_costo > 0 else 0
+
+        return {
+            "total_activos": len(self.df_lotes),
+            "total_costo": total_costo,
+            "total_valor": total_valor,
+            "total_ganancia": total_ganancia,
+            "ganancia_pct": ganancia_pct,
+        }
+
     def crear_grafico_vs_indice(self, parent, row):
         """
         Gráfico de líneas: rendimiento acumulado de la cartera vs índice de referencia.
@@ -2645,30 +2669,6 @@ class AnalisisCrypto(AnalisisBase):
             _logger.error(f"[AnalisisCrypto.obtener_lotes_desde_info]: {e}")
             return 0
 
-    def obtener_resumen(self):
-        """Obtiene resumen de cartera crypto"""
-        if self.df_lotes.empty:
-            return {
-                "total_activos": 0,
-                "total_costo": 0,
-                "total_valor": 0,
-                "total_ganancia": 0,
-                "ganancia_pct": 0,
-            }
-
-        total_costo = self.df_lotes["costo_base"].sum()
-        total_valor = self.df_lotes["valor_actual"].sum()
-        total_ganancia = self.df_lotes["ganancia_abs"].sum()
-        ganancia_pct = ((total_valor / total_costo) - 1) * 100 if total_costo > 0 else 0
-
-        return {
-            "total_activos": len(self.df_lotes),
-            "total_costo": total_costo,
-            "total_valor": total_valor,
-            "total_ganancia": total_ganancia,
-            "ganancia_pct": ganancia_pct,
-        }
-
 
 class AnalisisStock(AnalisisBase):
     """Análisis específico para Acciones (IB)"""
@@ -2972,30 +2972,6 @@ class AnalisisStock(AnalisisBase):
         except Exception as e:
             _logger.error(f"obtener_lotes_desde_info(): {e}")
             return 0
-
-    def obtener_resumen(self):
-        """Obtiene resumen de cartera stock"""
-        if self.df_lotes.empty:
-            return {
-                "total_activos": 0,
-                "total_costo": 0,
-                "total_valor": 0,
-                "total_ganancia": 0,
-                "ganancia_pct": 0,
-            }
-
-        total_costo = self.df_lotes["costo_base"].sum()
-        total_valor = self.df_lotes["valor_actual"].sum()
-        total_ganancia = self.df_lotes["ganancia_abs"].sum()
-        ganancia_pct = ((total_valor / total_costo) - 1) * 100 if total_costo > 0 else 0
-
-        return {
-            "total_activos": len(self.df_lotes),
-            "total_costo": total_costo,
-            "total_valor": total_valor,
-            "total_ganancia": total_ganancia,
-            "ganancia_pct": ganancia_pct,
-        }
 
     def _evaluar_apalancamiento(self, total_valor):
         """Calcula métricas de apalancamiento y semáforos de riesgo.

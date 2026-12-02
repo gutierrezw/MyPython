@@ -103,6 +103,14 @@ def _tabla_con_scroll(parent, cols, widths, derecha, tags: dict, height: int = 1
     return tree
 
 
+def _centrar(ventana: tk.Toplevel, parent) -> None:
+    """Ubica `ventana` en el centro de `parent`. La usan los popups de categoría y de fecha."""
+    ventana.update_idletasks()
+    px = parent.winfo_rootx() + parent.winfo_width() // 2 - ventana.winfo_width() // 2
+    py = parent.winfo_rooty() + parent.winfo_height() // 2 - ventana.winfo_height() // 2
+    ventana.geometry(f"+{px}+{py}")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Widget: etiqueta de sección con fondo negro
 # ─────────────────────────────────────────────────────────────────────────────
@@ -920,7 +928,7 @@ class _CategoryEditPopup(tk.Toplevel):
 
         self.bind("<Return>", lambda _e: self._save())
         self.bind("<Escape>", lambda _e: self.destroy())
-        self._center(parent)
+        _centrar(self, parent)
 
     def _toggle_rule_section(self):
         if self._var_guardar_regla.get():
@@ -1006,12 +1014,6 @@ class _CategoryEditPopup(tk.Toplevel):
         if self._confirmar_pendiente:
             self._confirmar_pendiente = False
             self._btn_save.config(text="Guardar", bg=_ACCENT)
-
-    def _center(self, parent):
-        self.update_idletasks()
-        px = parent.winfo_rootx() + parent.winfo_width() // 2 - self.winfo_width() // 2
-        py = parent.winfo_rooty() + parent.winfo_height() // 2 - self.winfo_height() // 2
-        self.geometry(f"+{px}+{py}")
 
     def _save(self):
         name = self._cb_cat.get().strip()
@@ -1169,13 +1171,7 @@ class _DateEditPopup(tk.Toplevel):
 
         self.bind("<Return>", lambda _e: self._save())
         self.bind("<Escape>", lambda _e: self.destroy())
-        self._center(parent)
-
-    def _center(self, parent):
-        self.update_idletasks()
-        px = parent.winfo_rootx() + parent.winfo_width() // 2 - self.winfo_width() // 2
-        py = parent.winfo_rooty() + parent.winfo_height() // 2 - self.winfo_height() // 2
-        self.geometry(f"+{px}+{py}")
+        _centrar(self, parent)
 
     def _save(self):
         date_str = self._var_date.get().strip()
