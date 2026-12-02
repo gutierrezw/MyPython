@@ -3680,6 +3680,7 @@ class TickerInfo(MyOrders):
                 print("[obtiene_lotes()]: {}".format(error))
 
         try:
+            con_lotes = set()  # id() de las entradas de info que recibieron "sell" en esta vuelta
             for position in self.positions:
                 symbol = position["ticket"]
                 account = position.get("useraccount") or self.account
@@ -3697,6 +3698,18 @@ class TickerInfo(MyOrders):
 
                 # actualiza en diccionario self.info()
                 d_buy, d_sell = self.ts_oportunidades_symbol(symbol, datos)
+                if datos and "sell" in datos and symbol in self.info:
+                    con_lotes.add(id(self.info[symbol]))
+
+            # ts_oportunidades_symbol solo escribe "sell" cuando hay lotes ganadores, y una posición vendida sale de
+            # self.positions: sin este barrido la foto de antes de la venta seguía en el CSV y llegaba a Telegram.
+            # Se compara la entrada y no el nombre porque en Crypto dos claves comparten entrada (ETH-USD, ETHUSDT).
+            # No toda entrada es un símbolo: "TimeDataHub" es texto
+            with DataHub.lockInfo:
+                entradas = [e for e in self.info.values() if isinstance(e, dict)]
+            for entrada in entradas:
+                if entrada.get("vehiculo") == self.vehiculo and id(entrada) not in con_lotes:
+                    entrada.pop("sell", None)
         except Exception as e:
             print("[oportunidades_sell()]: {}".format(e))
 
