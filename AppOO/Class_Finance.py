@@ -82,6 +82,27 @@ def _fmt_amount(v, currency: str) -> str:
         return "—"
 
 
+def _tabla_con_scroll(parent, cols, widths, derecha, tags: dict, height: int = 10) -> ttk.Treeview:
+    """
+    Treeview de solo encabezados con scroll vertical, empacado en `parent`. `derecha` son las columnas alineadas a
+    la derecha y `tags` el color de texto de cada tag. Lo usan las tablas del panel y la vista previa de reglas.
+    """
+    vsb = ttk.Scrollbar(parent, orient="vertical")
+    vsb.pack(side=tk.RIGHT, fill=tk.Y)
+
+    tree = ttk.Treeview(parent, columns=cols, show="headings", height=height, yscrollcommand=vsb.set)
+    vsb.config(command=tree.yview)
+
+    for col, w in zip(cols, widths):
+        tree.heading(col, text=col)
+        tree.column(col, width=w, anchor=tk.E if col in derecha else tk.W, stretch=False)
+
+    for tag, color in tags.items():
+        tree.tag_configure(tag, foreground=color)
+    tree.pack(fill=tk.BOTH, expand=True)
+    return tree
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Widget: etiqueta de sección con fondo negro
 # ─────────────────────────────────────────────────────────────────────────────
@@ -206,6 +227,7 @@ class _TxnTable(tk.Frame):
 
     COLS = ("Fecha", "Cuenta", "Descripción", "Categoría", "Moneda", "Monto")
     WIDTHS = (80, 150, 320, 140, 60, 110)
+    TAGS = {"expense": _NEGATIVE, "income": _POSITIVE, "transfer": _NEUTRAL}
 
     def __init__(self, parent, bgcolor, on_category_edit, on_date_edit=None):
         super().__init__(parent, bg=bgcolor)
@@ -213,28 +235,10 @@ class _TxnTable(tk.Frame):
         self._on_date_edit = on_date_edit  # callback(txn_id, iid, row)
         self._all_rows: list[dict] = []
         self._cat_filter: str | None = None  # nombre de categoría activo
-        self._build()
 
-    def _build(self):
-        tree_frame = tk.Frame(self, bg=self.cget("bg"))
+        tree_frame = tk.Frame(self, bg=bgcolor)
         tree_frame.pack(fill=tk.BOTH, expand=True)
-
-        vsb = ttk.Scrollbar(tree_frame, orient="vertical")
-        vsb.pack(side=tk.RIGHT, fill=tk.Y)
-
-        self.tree = ttk.Treeview(tree_frame, columns=self.COLS, show="headings", height=14, yscrollcommand=vsb.set)
-        vsb.config(command=self.tree.yview)
-
-        for col, w in zip(self.COLS, self.WIDTHS):
-            anchor = tk.E if col == "Monto" else tk.W
-            self.tree.heading(col, text=col)
-            self.tree.column(col, width=w, anchor=anchor, stretch=False)
-
-        self.tree.tag_configure("expense", foreground=_NEGATIVE)
-        self.tree.tag_configure("income", foreground=_POSITIVE)
-        self.tree.tag_configure("transfer", foreground=_NEUTRAL)
-        self.tree.pack(fill=tk.BOTH, expand=True)
-
+        self.tree = _tabla_con_scroll(tree_frame, self.COLS, self.WIDTHS, ("Monto",), self.TAGS, height=14)
         self.tree.bind("<Double-1>", self._on_double_click)
 
     def _on_double_click(self, event):
@@ -329,27 +333,11 @@ class _CoverageTable(tk.Frame):
 
     COLS = ("Cuenta", "Último mov.", "Atraso", "Próximo cierre")
     WIDTHS = (260, 120, 90, 130)
+    TAGS = {"ok": _POSITIVE, "aviso": _GOLD, "atraso": _NEGATIVE, "sin_datos": _NEUTRAL}
 
     def __init__(self, parent, bgcolor):
         super().__init__(parent, bg=bgcolor)
-        self._build()
-
-    def _build(self):
-        vsb = ttk.Scrollbar(self, orient="vertical")
-        vsb.pack(side=tk.RIGHT, fill=tk.Y)
-
-        self.tree = ttk.Treeview(self, columns=self.COLS, show="headings", height=10, yscrollcommand=vsb.set)
-        vsb.config(command=self.tree.yview)
-
-        for col, w in zip(self.COLS, self.WIDTHS):
-            self.tree.heading(col, text=col)
-            self.tree.column(col, width=w, anchor=tk.E if col == "Atraso" else tk.W, stretch=False)
-
-        self.tree.tag_configure("ok", foreground=_POSITIVE)
-        self.tree.tag_configure("aviso", foreground=_GOLD)
-        self.tree.tag_configure("atraso", foreground=_NEGATIVE)
-        self.tree.tag_configure("sin_datos", foreground=_NEUTRAL)
-        self.tree.pack(fill=tk.BOTH, expand=True)
+        self.tree = _tabla_con_scroll(self, self.COLS, self.WIDTHS, ("Atraso",), self.TAGS)
 
     def load(self, rows: list[dict]):
         """Carga el estado de cada cuenta; rows viene de FinanceScreen.get_coverage()."""
@@ -378,27 +366,12 @@ class _CommitmentsTable(tk.Frame):
 
     COLS = ("Mes", "Cuenta", "Concepto", "Cuota", "Monto", "USD")
     WIDTHS = (70, 190, 250, 60, 120, 80)
+    TAGS = {"total": _GOLD, "credit": _WHITE, "debit": _NEUTRAL}
 
     def __init__(self, parent, bgcolor):
         super().__init__(parent, bg=bgcolor)
         self.totals: dict[str, float] = {}
-        self._build()
-
-    def _build(self):
-        vsb = ttk.Scrollbar(self, orient="vertical")
-        vsb.pack(side=tk.RIGHT, fill=tk.Y)
-
-        self.tree = ttk.Treeview(self, columns=self.COLS, show="headings", height=10, yscrollcommand=vsb.set)
-        vsb.config(command=self.tree.yview)
-
-        for col, w in zip(self.COLS, self.WIDTHS):
-            self.tree.heading(col, text=col)
-            self.tree.column(col, width=w, anchor=tk.E if col in ("Cuota", "Monto", "USD") else tk.W, stretch=False)
-
-        self.tree.tag_configure("total", foreground=_GOLD)
-        self.tree.tag_configure("credit", foreground=_WHITE)
-        self.tree.tag_configure("debit", foreground=_NEUTRAL)
-        self.tree.pack(fill=tk.BOTH, expand=True)
+        self.tree = _tabla_con_scroll(self, self.COLS, self.WIDTHS, ("Cuota", "Monto", "USD"), self.TAGS)
 
     def load(self, rows: list[dict]):
         """Carga las cuotas proyectadas; rows viene de FinanceScreen.get_installments_pending()."""
@@ -442,6 +415,20 @@ class _FlowTable(tk.Frame):
 
     COLS = ("Grupo", "Clase", "Categoría", "1M", "3M", "6M", "1Y")
     WIDTHS = (85, 75, 215, 85, 85, 85, 85)
+    TAGS = {
+        "grupo": _GOLD,
+        "income": _POSITIVE,
+        "expense": _WHITE,
+        "investment": _ACCENT,
+        "transfer": _NEUTRAL,
+        "resumen": _WHITE,
+        "numero": _GOLD,
+        "sucio": _NEGATIVE,
+        "resta": _NEUTRAL,
+        "barra": _POSITIVE,
+        "techo": _NEGATIVE,
+        "separador": "#2A2A3E",
+    }
     _GRUPOS = (
         ("income", "INGRESOS"),
         ("expense", "GASTOS"),
@@ -479,32 +466,7 @@ class _FlowTable(tk.Frame):
         self.tasa = 0.0
         self.progreso = 0.0
         self.anios = 0.0
-        self._build()
-
-    def _build(self):
-        vsb = ttk.Scrollbar(self, orient="vertical")
-        vsb.pack(side=tk.RIGHT, fill=tk.Y)
-
-        self.tree = ttk.Treeview(self, columns=self.COLS, show="headings", height=10, yscrollcommand=vsb.set)
-        vsb.config(command=self.tree.yview)
-
-        for col, w in zip(self.COLS, self.WIDTHS):
-            self.tree.heading(col, text=col)
-            self.tree.column(col, width=w, anchor=tk.W if col in self.COLS[:3] else tk.E, stretch=False)
-
-        self.tree.tag_configure("grupo", foreground=_GOLD)
-        self.tree.tag_configure("income", foreground=_POSITIVE)
-        self.tree.tag_configure("expense", foreground=_WHITE)
-        self.tree.tag_configure("investment", foreground=_ACCENT)
-        self.tree.tag_configure("transfer", foreground=_NEUTRAL)
-        self.tree.tag_configure("resumen", foreground=_WHITE)
-        self.tree.tag_configure("numero", foreground=_GOLD)
-        self.tree.tag_configure("sucio", foreground=_NEGATIVE)
-        self.tree.tag_configure("resta", foreground=_NEUTRAL)
-        self.tree.tag_configure("barra", foreground=_POSITIVE)
-        self.tree.tag_configure("techo", foreground=_NEGATIVE)
-        self.tree.tag_configure("separador", foreground="#2A2A3E")
-        self.tree.pack(fill=tk.BOTH, expand=True)
+        self.tree = _tabla_con_scroll(self, self.COLS, self.WIDTHS, self.COLS[3:], self.TAGS)
 
     def load(self, data: dict, progreso: dict | None = None):
         """Carga el flujo; data viene de FinanceScreen.get_category_flow() y progreso de get_freedom_progress()."""
@@ -894,19 +856,14 @@ class _CategoryEditPopup(tk.Toplevel):
         # …y el listado completo, para revisar fila por fila antes de confirmar. Un resumen truncado no se revisa:
         # el usuario reconoce la compra por la fecha y el monto, así que tienen que estar todas a la vista.
         self._preview_frame = tk.Frame(self._rule_frame, bg=_CARD_BG)
-        vsb = ttk.Scrollbar(self._preview_frame, orient="vertical")
-        vsb.pack(side=tk.RIGHT, fill=tk.Y)
-        self._tree_preview = ttk.Treeview(
-            self._preview_frame, columns=self._PREVIEW_COLS, show="headings", height=10, yscrollcommand=vsb.set
-        )
-        vsb.config(command=self._tree_preview.yview)
-        for col, w in zip(self._PREVIEW_COLS, self._PREVIEW_WIDTHS):
-            self._tree_preview.heading(col, text=col)
-            self._tree_preview.column(col, width=w, anchor=tk.E if col == "Monto" else tk.W, stretch=False)
         # Dorado = la regla la mueve. Gris = queda como está porque la clasificaste a mano.
-        self._tree_preview.tag_configure("mueve", foreground=_GOLD)
-        self._tree_preview.tag_configure("no_toca", foreground=_NEUTRAL)
-        self._tree_preview.pack(fill=tk.BOTH, expand=True)
+        self._tree_preview = _tabla_con_scroll(
+            self._preview_frame,
+            self._PREVIEW_COLS,
+            self._PREVIEW_WIDTHS,
+            ("Monto",),
+            {"mueve": _GOLD, "no_toca": _NEUTRAL},
+        )
 
         # Pisar lo clasificado a mano es opt-in: el default nunca toca una decisión del usuario.
         self._var_incluir_manual = tk.BooleanVar(value=False)
