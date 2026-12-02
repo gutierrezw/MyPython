@@ -212,6 +212,9 @@ def descargar_excel_selenium(uuid, id_doc, fecha_str, directorio, display_log=Fa
 
             # Limpiar nombre: remover " (1)", " (2)", etc. que Chrome agrega cuando hay duplicados
             nombre_limpio = re.sub(r"\s*\(\d+\)", "", archivo_descargado)  # Remover (1), (2), etc.
+            # CNV publicaba "Planilla_Diaria_A..xlsx" y desde el 2026-12-01 "Planilla_Diaria_A.xlsx": un solo punto
+            # deja el nombre en disco igual en los dos casos, que es el sufijo que busca la carga (aliasExcel["CNV"])
+            nombre_limpio = re.sub(r"\.+(xlsx?)$", r".\1", nombre_limpio)
 
             # Si tiene formato de fecha al principio (YYYYMMDD), usarlo
             # Si no, extraer fecha de fecha_str y agregar al inicio

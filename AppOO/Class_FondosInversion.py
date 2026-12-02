@@ -193,7 +193,7 @@ class ArsFondosInversion(tk.Frame):
         self.aliasExcel = {
             "BBVA": "BBVA_Comprobante_",
             "SANT": "movimientos-de-superfondos-",
-            "CNV": "_Planilla_Diaria_A..xlsx",
+            "CNV": "_Planilla_Diaria_A.xlsx",
         }
         # Accesos MySql ----------------------------------------------------------------------------------------------
         self.RepositorioOportunidades = RepositorioOportunidadesBuySell()
