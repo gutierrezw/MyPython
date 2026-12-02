@@ -887,10 +887,22 @@ class BinanceClient:
         return {"insertados": insertados, "simbolos": simbolos_con_trades}
 
 
+class _SocketDaemon:
+    """
+    Marca el hilo del socket como daemon para no bloquear la salida de la app. Va primero en las bases de
+    BinanceStreamClient y BinanceWSApiClient: la librería llama a _initialize_socket antes de start().
+    """
+
+    def _initialize_socket(self, *args, **kwargs):
+        sm = super()._initialize_socket(*args, **kwargs)
+        sm.daemon = True
+        return sm
+
+
 # =============================================================================
 # WEBSOCKET STREAMS: BinanceStreamClient
 # =============================================================================
-class BinanceStreamClient(SpotWebsocketStreamClient):
+class BinanceStreamClient(_SocketDaemon, SpotWebsocketStreamClient):
     """
     WebSocket para streams de mercado (ticker, klines).
     Resuelve URL desde BINANCE_ENV.
@@ -924,12 +936,6 @@ class BinanceStreamClient(SpotWebsocketStreamClient):
             on_close=self.on_close,
             on_open=self.on_open,
         )
-
-    def _initialize_socket(self, *args, **kwargs):
-        """Override para marcar el thread como daemon y no bloquear la salida de la app."""
-        sm = super()._initialize_socket(*args, **kwargs)
-        sm.daemon = True
-        return sm
 
     def on_message(self, socket, message):
         self.msg_count += 1
@@ -986,7 +992,7 @@ class BinanceStreamClient(SpotWebsocketStreamClient):
 # =============================================================================
 # WEBSOCKET API: BinanceWSApiClient
 # =============================================================================
-class BinanceWSApiClient(SpotWebsocketAPIClient):
+class BinanceWSApiClient(_SocketDaemon, SpotWebsocketAPIClient):
     """
     WebSocket para API autenticada (orders, account status).
     Resuelve URL desde BINANCE_ENV.
@@ -1013,12 +1019,6 @@ class BinanceWSApiClient(SpotWebsocketAPIClient):
             on_error=self.on_error,
             on_close=self.on_close,
         )
-
-    def _initialize_socket(self, *args, **kwargs):
-        """Override para marcar el thread como daemon y no bloquear la salida de la app."""
-        sm = super()._initialize_socket(*args, **kwargs)
-        sm.daemon = True
-        return sm
 
     @staticmethod
     def on_close(reason):
