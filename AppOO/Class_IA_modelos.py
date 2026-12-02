@@ -355,6 +355,7 @@ class _ModeloOportunidades:
         # Calcular métricas del test set
         report = classification_report(y_test, y_pred, output_dict=True)
         f1_macro = f1_score(y_test, y_pred, average="macro")
+        # La columna 1 es la correcta aquí: roc_auc_score toma como positiva la clase mayor (classes_[1])
         y_proba = self.modelo.predict_proba(X_test)[:, 1]
         roc_auc = roc_auc_score(y_test, y_proba)
 
@@ -429,7 +430,8 @@ class _ModeloOportunidades:
 
             df_resultado = df.copy()
             df_resultado["prediccion"] = predicciones
-            df_resultado["confianza"] = probabilidades[:, 1]
+            # La probabilidad de TIPO: classes_ va en orden alfabético y en Buy ('buy', 'wait') la columna 1 es wait
+            df_resultado["confianza"] = probabilidades[:, list(self.modelo.classes_).index(self.TIPO)]
 
             # Umbrales desde parámetros
             umbral = self.params.get(self.CLAVE_UMBRAL, 0.65)
