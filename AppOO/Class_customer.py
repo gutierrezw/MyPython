@@ -6064,17 +6064,6 @@ class WidgetVehiculo(TickerInfo):
         def eexit():
             ons.destroy()
 
-        # selecciona  symbol a sell
-        def seleccionar_item(event):
-            try:
-                selected_item = tree.focus()
-                parent = tree.parent(selected_item)
-                symbol = tree.item(parent, "text")
-                self.symbol = symbol.strip()
-                self.window_estrategia(analisis=False)
-            except Exception as e:
-                print("seleccionar_item(): {}".format(e))
-
         # recorre self.info() para mostrar lo disponible para la compra
         def update_windows():
 

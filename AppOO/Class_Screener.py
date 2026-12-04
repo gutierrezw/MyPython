@@ -3180,6 +3180,25 @@ def _motivo_fuera_de_universo(symbol, sec):
     return None
 
 
+def _safe_float(val):
+    try:
+        f = float(val) if val is not None else None
+        return None if f is not None and (math.isnan(f) or math.isinf(f)) else f
+    except (TypeError, ValueError):
+        return None
+
+
+def _safe_date(val):
+    if val is None:
+        return None
+    try:
+        if isinstance(val, (int, float)):
+            return datetime.fromtimestamp(val, tz=timezone.utc).date()
+        return str(val)[:10]
+    except Exception:
+        return None
+
+
 def sync_market(account):
     """
     Sincroniza la tabla market en 2 fases:
@@ -3188,23 +3207,6 @@ def sync_market(account):
       Phase 2 — yfinance: actualiza precio, mercado y fundamentales por símbolo (paralelo)
     Reemplaza HTTP directo + crumb por yf.Ticker().info — más robusto ante cambios de Yahoo.
     """
-
-    def _safe_float(val):
-        try:
-            f = float(val) if val is not None else None
-            return None if f is not None and (math.isnan(f) or math.isinf(f)) else f
-        except (TypeError, ValueError):
-            return None
-
-    def _safe_date(val):
-        if val is None:
-            return None
-        try:
-            if isinstance(val, (int, float)):
-                return datetime.fromtimestamp(val, tz=timezone.utc).date()
-            return str(val)[:10]
-        except Exception:
-            return None
 
     # ── Phase 1: NASDAQ discovery ────────────────────────────────────────────
     def _is_dividend_candidate(row):
@@ -3419,23 +3421,6 @@ def cleanup_market(account):
             if not serie.empty and serie.index[-1].date() >= desde:
                 operan.add(sym)
         return operan if control in operan else None
-
-    def _safe_float(val):
-        try:
-            f = float(val) if val is not None else None
-            return None if f is not None and (math.isnan(f) or math.isinf(f)) else f
-        except (TypeError, ValueError):
-            return None
-
-    def _safe_date(val):
-        if val is None:
-            return None
-        try:
-            if isinstance(val, (int, float)):
-                return datetime.fromtimestamp(val, tz=timezone.utc).date()
-            return str(val)[:10]
-        except Exception:
-            return None
 
     def _map_quote(s):
         campos = [
