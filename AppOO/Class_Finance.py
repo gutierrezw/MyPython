@@ -2302,6 +2302,21 @@ def parse_date_bbva_tc(text: str) -> date | None:
     return None
 
 
+def parse_date_sin_anio(text: str, cierre_anio: int, cierre_mes: int, mes_primero: bool = False) -> date | None:
+    """'DD/MM' (o 'MM/DD' con mes_primero) de un extracto que no trae el año: un mes posterior al de cierre es del
+    año anterior."""
+    m = re.match(r"(\d{2})/(\d{2})$", text.strip())
+    if not m:
+        return None
+    a, b = int(m.group(1)), int(m.group(2))
+    day, month = (b, a) if mes_primero else (a, b)
+    year = cierre_anio if month <= cierre_mes else cierre_anio - 1
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
 def parse_plan_installment(desc: str) -> tuple[int | None, int | None]:
     """Cuota de un plan de financiación ('CUOTIFICACION 3-06 (TNA 79,00)' → (3, 6)). BBVA y Santander la escriben
     así, pegada a la descripción y fuera de su formato de cuota: sin reconocerla el plan entero caía en el mes del
@@ -2991,16 +3006,7 @@ class BbvaArCuenta:
                 return
 
     def _parse_date(self, fecha_str: str) -> date | None:
-        m = re.match(r"(\d{2})/(\d{2})$", fecha_str.strip())
-        if not m:
-            return None
-        day, month = int(m.group(1)), int(m.group(2))
-        # Fechas cuyo mes supera el mes de cierre → pertenecen al año anterior
-        year = self._end_year if month <= self._end_month else self._end_year - 1
-        try:
-            return date(year, month, day)
-        except ValueError:
-            return None
+        return parse_date_sin_anio(fecha_str, self._end_year, self._end_month)
 
     def _classify_word(self, w: dict) -> str:
         x = w["x0"]
@@ -3787,18 +3793,6 @@ class CitibankUs:
             self._end_month = self.MESES_EN.get(m.group(2).lower()[:3], self._end_month)
             self._end_year = int(m.group(3))
 
-    def _parse_date(self, fecha_str: str) -> date | None:
-        m = re.match(r"(\d{2})/(\d{2})$", fecha_str.strip())
-        if not m:
-            return None
-        month, day = int(m.group(1)), int(m.group(2))
-        # Transacciones cuyo mes es mayor al mes de cierre → pertenecen al año anterior
-        year = self._end_year if month <= self._end_month else self._end_year - 1
-        try:
-            return date(year, month, day)
-        except ValueError:
-            return None
-
     def _classify_word(self, w: dict) -> str:
         x = w["x0"]
         if x < 75:
@@ -3904,7 +3898,7 @@ class CitibankUs:
 
                     pending_row = {
                         "fecha_str": fecha_str,
-                        "date": self._parse_date(fecha_str),
+                        "date": parse_date_sin_anio(fecha_str, self._end_year, self._end_month, mes_primero=True),
                         "concepto": desc,
                         "amount": abs(amount),
                         "type": txn_type,
