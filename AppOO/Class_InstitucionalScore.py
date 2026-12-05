@@ -11,6 +11,7 @@ from Modulos_python import (
     requests,
     time,
 )
+from Mysql_13F import Fondos13F
 from Mysql_Market import MarketScreen
 from Modulos_Utilitarios import read_json_tmp
 
@@ -189,14 +190,14 @@ def sync_edgar_funds() -> dict:
     """Carga todos los filers 13F-HR de EDGAR en la tabla funds.
     INSERT IGNORE — no pisa registros existentes.
     Fuente autoritativa de CIK y nombre oficial de cada fondo."""
-    inst = InstitucionalScore()
+    fondos = Fondos13F()
     _logger.warning("sync_edgar_funds: descargando índice EDGAR...")
     funds = _parse_edgar_13f_funds()
     if not funds:
         _logger.warning("sync_edgar_funds: índice vacío, abortando")
         return {"total": 0, "inserted": 0}
     _logger.warning(f"sync_edgar_funds: {len(funds)} filers encontrados, insertando en BD...")
-    inserted = inst.market.bulk_insert_edgar_funds(funds)
+    inserted = fondos.bulk_insert_edgar_funds(funds)
     _logger.warning(f"sync_edgar_funds: {inserted} nuevos fondos insertados")
     return {"total": len(funds), "inserted": inserted}
 
@@ -229,7 +230,7 @@ def sync_13f_scores(account: str) -> dict:
         nota = f"OWNERSHIP VENCIDO ({nota})"
 
     inst = InstitucionalScore()
-    fh_stats = inst.market.load_fund_holdings_stats()
+    fh_stats = Fondos13F().load_fund_holdings_stats()
     inst_fields = inst.market.load_market_inst_fields(account)
     updated, skipped = 0, 0
 
