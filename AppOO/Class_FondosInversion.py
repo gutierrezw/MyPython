@@ -14,9 +14,9 @@ from Modulos_python import (
 )
 
 _logger = logging.getLogger("FondosInversion")
-from Modulos_Mysql import RepositorioOportunidadesBuySell
 from Mysql_DiariaCNV import DiariaCNV
 from Mysql_Finanzas import FinanceScreen
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Mysql_Performance import IPerformance
 from Class_customer import WidgetVehiculo, TickerInfo, DataHub
 from Modulos_Utilitarios import (

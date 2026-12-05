@@ -59,12 +59,10 @@ from Class_ApiIBrks import IB
 from Class_ApiBinnace import BinanceClient, comision_a_usd
 from Class_gestion import GestionInversion
 from Mysql_Estrategia import EstrategiaInversion
-from Modulos_Mysql import (
-    PlanInversion,
-    RepositorioOportunidadesBuySell,
-    BDsystem,
-)
+from Modulos_Mysql import BDsystem
+from Mysql_Inversion import PlanInversion
 from Mysql_Market import MarketScreen
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Modulos_Utilitarios import (
     style_app,
     ui_section_bar,

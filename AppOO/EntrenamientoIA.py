@@ -1,4 +1,4 @@
-from Modulos_Mysql import RepositorioOportunidadesBuySell
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Class_IA_modelos import ModeloOportunidadesSell
 from Class_DashBot import Chatbot
 

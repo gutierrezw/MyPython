@@ -1,5 +1,6 @@
 from Class_DataFrame import get_yfinance
-from Modulos_Mysql import BDsystem, RepositorioOportunidadesBuySell
+from Modulos_Mysql import BDsystem
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Mysql_Performance import IPerformance
 from Modulos_Utilitarios import (
     vehiculo_parm,

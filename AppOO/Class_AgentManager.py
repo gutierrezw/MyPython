@@ -12,13 +12,11 @@ from Modulos_Utilitarios import (
     call_claude,
     load_vehiculo_params,
 )
-from Modulos_Mysql import (
-    RepositorioOportunidadesBuySell,
-    BDsystem,
-    PlanInversion,
-)
+from Modulos_Mysql import BDsystem
 from Mysql_Estrategia import EstrategiaInversion
+from Mysql_Inversion import PlanInversion
 from Mysql_Market import MarketScreen
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Mysql_Performance import IPerformance
 from Class_Finance import scan_extractos, sync_binance_api
 from Class_IbFlex import Class_IbFlex

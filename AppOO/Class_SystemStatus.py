@@ -20,9 +20,10 @@ from Modulos_python import (
     filedialog,
     subprocess,
 )
-from Modulos_Mysql import RepositorioOportunidadesBuySell, BDsystem
+from Modulos_Mysql import BDsystem
 from Mysql_Market import MarketScreen
 from Mysql_IaTrace import IaTraceScreen
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Modulos_Utilitarios import AGENTES_SCHEDULE, documentar_estructura, read_json_tmp, write_json_tmp
 from Class_customer import (
     MyMessageBox,

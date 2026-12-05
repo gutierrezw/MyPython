@@ -1,4 +1,5 @@
-from Modulos_Mysql import PlanInversion, RepositorioOportunidadesBuySell
+from Mysql_Inversion import PlanInversion
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Mysql_Performance import IPerformance
 from Modulos_python import datetime, timedelta, pd, os, csv, json
 from Class_DataFrame import get_yfinance

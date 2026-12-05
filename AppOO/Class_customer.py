@@ -79,13 +79,11 @@ from Class_DataFrame import (
     draw_radar,
     color_senal,
 )
-from Modulos_Mysql import (
-    PlanInversion,
-    RepositorioOportunidadesBuySell,
-    BDsystem,
-)
+from Modulos_Mysql import BDsystem
 from Mysql_Estrategia import EstrategiaInversion
+from Mysql_Inversion import PlanInversion
 from Mysql_Market import MarketScreen
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Class_Analisis import AnalisisFCI, AnalisisCrypto, AnalisisStock
 from AppValuations.rebalance_engine import RebalanceEngine
 from AppValuations.valoracion_radar import valoracion_historial

@@ -32,7 +32,9 @@ from Modulos_python import (
     mdates,
 )
 import os
-from Modulos_Mysql import BDsystem, RepositorioOportunidadesBuySell, PlanInversion
+from Modulos_Mysql import BDsystem
+from Mysql_Inversion import PlanInversion
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Modulos_Utilitarios import calcular_indicadores_df, define_FileCache, read_json_tmp, write_json_tmp
 from Class_ApiBinnace import BinanceClient, BinanceStreamClient, comision_a_usd
 from Class_DataFrame import get_ultimo_dia_mercado

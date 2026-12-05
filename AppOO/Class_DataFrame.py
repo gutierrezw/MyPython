@@ -1,5 +1,5 @@
 from AppValuations.valoracion_radar import COLUMNAS_EJES
-from Modulos_Mysql import PlanInversion
+from Mysql_Inversion import PlanInversion
 from Mysql_Market import MarketScreen
 from Mysql_Performance import IPerformance
 from Modulos_Utilitarios import (

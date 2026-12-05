@@ -42,7 +42,8 @@ from Modulos_python import (
     timezone,
 )
 import pathlib
-from Modulos_Mysql import BDsystem, RepositorioOportunidadesBuySell
+from Modulos_Mysql import BDsystem
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 import logging
 from typing import Dict, List
 
