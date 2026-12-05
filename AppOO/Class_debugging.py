@@ -376,7 +376,7 @@ class Debugging:
         self.logger.update({"Mysql": logging.getLogger("Mysql")})
         self.logger["Mysql"].setLevel(logging.WARNING)
 
-        # manager logging booktrading (RepositorioOportunidadesBuySell) — cierre de lotes y short rechazado
+        # manager logging booktrading (BookTrading, Mysql_BookTrading.py) — cierre de lotes y short rechazado
         self.logger.update({"RepositorioOportunidades": logging.getLogger("RepositorioOportunidades")})
         self.logger["RepositorioOportunidades"].setLevel(logging.WARNING)
 
