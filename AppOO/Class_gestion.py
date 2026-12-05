@@ -3,9 +3,9 @@ from Modulos_Utilitarios import ui_section_bar
 from Modulos_Mysql import (
     PlanInversion,
     RepositorioOportunidadesBuySell,
-    IPerformance,
     BDsystem,
 )
+from Mysql_Performance import IPerformance
 from Modulos_python import (
     tk,
     ttk,

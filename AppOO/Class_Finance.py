@@ -21,7 +21,8 @@ from Modulos_python import (
     FigureCanvasTkAgg,
     ticker,
 )
-from Modulos_Mysql import BDsystem, FinanceScreen, PlanInversion
+from Modulos_Mysql import BDsystem, PlanInversion
+from Mysql_Finanzas import FinanceScreen
 from Class_ApiBinnace import BinanceClient
 
 _logger = logging.getLogger("Finance")

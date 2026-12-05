@@ -17,9 +17,9 @@ from Modulos_Mysql import (
     BDsystem,
     PlanInversion,
     MarketScreen,
-    EstrategiaInversion,
-    IPerformance,
 )
+from Mysql_Estrategia import EstrategiaInversion
+from Mysql_Performance import IPerformance
 from Class_Finance import scan_extractos, sync_binance_api
 from Class_IbFlex import Class_IbFlex
 from Class_IbReconcile import Class_IbReconcile

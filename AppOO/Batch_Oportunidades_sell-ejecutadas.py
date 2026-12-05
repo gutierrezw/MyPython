@@ -1,4 +1,5 @@
-from Modulos_Mysql import PlanInversion, IPerformance, RepositorioOportunidadesBuySell
+from Modulos_Mysql import PlanInversion, RepositorioOportunidadesBuySell
+from Mysql_Performance import IPerformance
 from Modulos_python import datetime, timedelta, pd, os, csv, json
 from Class_DataFrame import get_yfinance
 from Class_DashBot import Chatbot

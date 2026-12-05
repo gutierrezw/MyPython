@@ -58,8 +58,8 @@ from Class_DataFrame import (
 from Class_ApiIBrks import IB
 from Class_ApiBinnace import BinanceClient, comision_a_usd
 from Class_gestion import GestionInversion
+from Mysql_Estrategia import EstrategiaInversion
 from Modulos_Mysql import (
-    EstrategiaInversion,
     PlanInversion,
     MarketScreen,
     RepositorioOportunidadesBuySell,
