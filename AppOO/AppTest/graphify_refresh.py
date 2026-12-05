@@ -2,8 +2,9 @@
 
 Uso: python AppTest/graphify_refresh.py [--forzar]
 
-- La entrada es la copia de los .py de AppOO (sin AppTest/) armada con git archive en
-  %USERPROFILE%\\graphify-appoo\\AppOO, fuera de los repos: MyPython y el vault son públicos.
+- La entrada es una copia de los .py de AppOO (sin AppTest/) armada con git archive en la carpeta temporal de
+  Windows, que vive solo mientras corre graphify y se borra al terminar: no quedan copias del programa.
+- El grafo queda en Documents\\graphify-appoo\\graphify-out, fuera de MyPython y del vault: son públicos.
 - El grafo queda sellado con el último commit que tocó esos .py. Si no cambió, no corre nada.
 - Solo AST local: --code-only, --no-label y sin claves de API en el entorno de graphify.
 - Cada comunidad se nombra por el .py que más nodos le aporta, sin LLM: lo arma el script en .graphify_labels.json.
@@ -17,11 +18,12 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 
 
-STAGING = Path(os.environ["USERPROFILE"]) / "graphify-appoo" / "AppOO"
-SALIDA = STAGING / "graphify-out"
+COPIA = Path(tempfile.gettempdir()) / "graphify-appoo" / "AppOO"
+SALIDA = Path(os.environ["USERPROFILE"]) / "Documents" / "graphify-appoo" / "graphify-out"
 SELLO = SALIDA / ".appoo_commit"
 ETIQUETAS = SALIDA / ".graphify_labels.json"
 PATHSPEC = [":(glob)AppOO/**/*.py", ":(exclude)AppOO/AppTest/**"]
@@ -102,33 +104,29 @@ def main():
     if sello == commit and not args.forzar:
         print(f"grafo al día: {commit[:7]}")
     else:
-        # se borra la copia anterior, menos la salida: un .py borrado o movido no puede quedar en el grafo
-        STAGING.mkdir(parents=True, exist_ok=True)
-        for item in STAGING.iterdir():
-            if item == SALIDA:
-                continue
-            if item.is_dir():
-                shutil.rmtree(item)
-            else:
-                item.unlink()
-
-        # el tar trae el prefijo AppOO/, así que se extrae en la carpeta de arriba
-        tar = git("archive", "--format=tar", commit, "--", *PATHSPEC)
-        with tarfile.open(fileobj=io.BytesIO(tar)) as archivo:
-            archivo.extractall(STAGING.parent, filter="data")
-
+        # una copia que quedó de una corrida cortada se borra: un .py borrado o movido no puede entrar al grafo
+        shutil.rmtree(COPIA.parent, ignore_errors=True)
+        SALIDA.mkdir(parents=True, exist_ok=True)
         # los nombres de la corrida anterior se borran: son de otras comunidades
         for viejo in (ETIQUETAS, ETIQUETAS.with_name(ETIQUETAS.name + ".sig")):
             viejo.unlink(missing_ok=True)
-        # sin respaldo por fecha: con nombres propios graphify copia el grafo a graphify-out/<fecha>/ en cada
-        # corrida, y lo que copiaría se regenera con este script
-        entorno = {k: v for k, v in os.environ.items() if k not in CLAVES_API} | {"GRAPHIFY_NO_BACKUP": "1"}
-        cluster = ["graphify", "cluster-only", str(STAGING), "--no-label"]
-        subprocess.run(["graphify", "extract", str(STAGING), "--code-only", "--force"], check=True, env=entorno)
-        subprocess.run(cluster, check=True, env=entorno)
-        nombrar_comunidades()
-        # la segunda pasada reusa .graphify_labels.json, sin LLM: el reporte y el html salen con esos nombres
-        subprocess.run(cluster, check=True, env=entorno)
+        # GRAPHIFY_OUT saca la salida de la copia. Sin respaldo por fecha: con nombres propios graphify copia el
+        # grafo a graphify-out/<fecha>/ en cada corrida, y lo que copiaría se regenera con este script
+        entorno = {k: v for k, v in os.environ.items() if k not in CLAVES_API} | {
+            "GRAPHIFY_OUT": str(SALIDA), "GRAPHIFY_NO_BACKUP": "1"}
+        cluster = ["graphify", "cluster-only", str(COPIA), "--no-label"]
+        try:
+            # el tar trae el prefijo AppOO/, así que se extrae en la carpeta de arriba
+            tar = git("archive", "--format=tar", commit, "--", *PATHSPEC)
+            with tarfile.open(fileobj=io.BytesIO(tar)) as archivo:
+                archivo.extractall(COPIA.parent, filter="data")
+            subprocess.run(["graphify", "extract", str(COPIA), "--code-only", "--force"], check=True, env=entorno)
+            subprocess.run(cluster, check=True, env=entorno)
+            nombrar_comunidades()
+            # la segunda pasada reusa .graphify_labels.json, sin LLM: el reporte y el html salen con esos nombres
+            subprocess.run(cluster, check=True, env=entorno)
+        finally:
+            shutil.rmtree(COPIA.parent, ignore_errors=True)
 
         SELLO.write_text(commit + "\n", encoding="utf-8")
         print(f"grafo regenerado: {sello[:7] or 'sin sello'} -> {commit[:7]}")
