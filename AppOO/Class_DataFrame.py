@@ -56,6 +56,8 @@ from Modulos_python import (
 from Class_ApiBinnace import BinanceClient
 
 _logger = logging.getLogger("DataFrame")
+# la estrategia que agrupa el oro en Tipo Activo; sector_de_posicion la usa para el sector "Oro"
+_ESTRATEGIA_ORO = "P01"
 
 import yfinance as yf  # import diferido — evita ciclo con módulos que importan Class_DataFrame
 from cachetools import TTLCache
@@ -1936,23 +1938,15 @@ def Agente_income_Manager(fg: object, parm=None):
 def grupo_sector(fig: object, positions=None, parm=None):
 
     def get_sector_portafolio(p_positions):
-        xsector = sectores()
-
         # valida positions antes de graficar
         if p_positions is None:
             p_positions = PInversion.select_inversion(tipoin="Stock", ticket="all")
 
         d_sector, total, ValueMarket = {}, 0, 0
         for pkeys in p_positions:
-            key_sec = pkeys["sector"]
             total += pkeys["costobase"]
             ValueMarket += pkeys["costobase"] + pkeys["unrealizedpnl"]
-
-            # por defecto los activos no encontrados entra en "Consumer Cyclical"
-            if not sectores(busca=key_sec):
-                value = sectores(symbol=pkeys["ticket"])
-            else:
-                value = xsector[key_sec]
+            value = sector_de_posicion(pkeys)
 
             if value not in list(d_sector.keys()):
                 d_sector[value] = float(pkeys["costobase"])
@@ -2048,7 +2042,7 @@ def grupo_sector(fig: object, positions=None, parm=None):
         av.spines[["top", "bottom", "left"]].set_visible(False)
         av.spines["right"].set_color(cchart["texto"])
 
-    def rendimiento_bonos(symbol="TLT"):
+    def rendimiento_referencia(symbol, name):
 
         # Fechas de referencia
         hoy = pd.Timestamp.today().normalize()
@@ -2071,9 +2065,9 @@ def grupo_sector(fig: object, positions=None, parm=None):
         rend_3m = (actual - cierre_3m) / cierre_3m
         rend_1a = (actual - cierre_1a) / cierre_1a
 
-        # define fila de bonos
+        # define la fila del activo de referencia
         renta = {
-            "Name": "Treasury +20years",
+            "Name": name,
             "Perf Week": 0.0,
             "Perf Month": 0.0,
             "Perf Quart": rend_3m,
@@ -2097,9 +2091,9 @@ def grupo_sector(fig: object, positions=None, parm=None):
         d_positions, ValueMarket = get_sector_portafolio(positions)
         p_sector = pd.DataFrame(d_positions)
 
-        # agrega información de bonos a los sectores
-        bonos = rendimiento_bonos()
-        sector = pd.concat([pd.DataFrame([bonos]), sector], ignore_index=True)
+        # agrega las filas de bonos y oro, que no son sectores de FINVIZ
+        referencias = [rendimiento_referencia("TLT", "Treasury +20years"), rendimiento_referencia("GLD", "Oro")]
+        sector = pd.concat([pd.DataFrame(referencias), sector], ignore_index=True)
 
         datos = pd.merge(sector, p_sector, on="Name", how="left")
         datos.fillna(0, inplace=True)
@@ -2130,7 +2124,7 @@ def grupo_sector(fig: object, positions=None, parm=None):
         _logger.error(f"grupo_sector(): {e_general}")
 
 
-def sectores(busca=None, symbol=None):
+def sectores(symbol=None):
     xsector = {
         "Consumer Defensive": "Consumer Defensive",
         "Communication Services": "Communication Services",
@@ -2147,22 +2141,26 @@ def sectores(busca=None, symbol=None):
     }
 
     # retorna diccionario de sectores
-    if busca is None and symbol is None:
+    if symbol is None:
         return xsector
 
-    # valida buscar en sectores
-    elif busca is not None and symbol is None:
-        found = True if busca in list(xsector.keys()) else False
-        return found
-
     # asigna defecto para el sector
-    elif busca is None and symbol is not None:
+    else:
         if symbol == "TLT":
             value = xsector["Treasury +20years"]
         else:
             value = ""
 
         return value
+
+
+# sector de una posición de inversion, con los nombres de FINVIZ: lo comparten el gráfico de sector y su popup
+def sector_de_posicion(position):
+    # el oro lo decide la estrategia, como en Tipo Activo: Yahoo pone las mineras en Basic Materials
+    if position["estrategia"] == _ESTRATEGIA_ORO:
+        return "Oro"
+    # un sector que no está en la tabla queda sin nombre, salvo el defecto por símbolo
+    return sectores().get(position["sector"]) or sectores(symbol=position["ticket"])
 
 
 # lista dividendos mensuales

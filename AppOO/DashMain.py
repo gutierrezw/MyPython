@@ -48,6 +48,7 @@ from Class_DataFrame import (
     grupo_sector,
     grupo_dividendo,
     sectores,
+    sector_de_posicion,
     Agente_income_Manager,
     grupo_region,
     CacheHut,
@@ -4382,7 +4383,7 @@ class DashMain:
                         symbol: {
                             "dividends": dividends,
                             "costobase": position["costobase"],
-                            "sector": position["sector"],
+                            "sector": sector_de_posicion(position),
                             "exdiv": exdiv,
                             "yield": rend,
                         }
