@@ -2,7 +2,8 @@ import os
 import json
 
 from Class_DataFrame import get_yfinance
-from Modulos_Mysql import IPerformance, RepositorioOportunidadesBuySell, BDsystem
+from Modulos_Mysql import RepositorioOportunidadesBuySell, BDsystem
+from Mysql_Performance import IPerformance
 from Modulos_Utilitarios import vehiculo_parm, convierte_ticket_crypto, porcentaje
 from Modulos_Comunes import (
     detalle_book,

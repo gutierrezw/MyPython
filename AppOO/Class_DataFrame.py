@@ -1,5 +1,6 @@
 from AppValuations.valoracion_radar import COLUMNAS_EJES
-from Modulos_Mysql import PlanInversion, MarketScreen, IPerformance
+from Modulos_Mysql import PlanInversion, MarketScreen
+from Mysql_Performance import IPerformance
 from Modulos_Utilitarios import (
     is_none,
     vehiculo_parm,

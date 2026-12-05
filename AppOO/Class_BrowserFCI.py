@@ -10,7 +10,7 @@ os.environ.setdefault(
     os.path.join(os.environ.get("LOCALAPPDATA", ""), "ms-playwright"),
 )
 
-from Modulos_Mysql import FinanceScreen
+from Mysql_Finanzas import FinanceScreen
 from Modulos_Utilitarios import read_json_tmp, write_json_tmp
 
 _logger = logging.getLogger("BrowserFCI")

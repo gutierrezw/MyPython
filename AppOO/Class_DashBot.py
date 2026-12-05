@@ -61,12 +61,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "AppValuations"))
 from Modulos_Mysql import (
     RepositorioOportunidadesBuySell,
     BDsystem,
-    DiariaCNV,
-    IPerformance,
     PlanInversion,
     MarketScreen,
-    IaTraceScreen,
 )
+from Mysql_DiariaCNV import DiariaCNV
+from Mysql_IaTrace import IaTraceScreen
+from Mysql_Performance import IPerformance
 from Class_customer import DataHub, TickerInfo
 from Class_ServiciosCrypto import ServiciosCrypto
 from Class_IA_modelos import ModeloOportunidadesSell, ModeloOportunidadesBuy
