@@ -63,7 +63,6 @@ class _ModeloOportunidades:
     CLAVE_UMBRAL = None
     SUBTIPO = None
     COL_HASH = None  # Columna del CSV que entra al hash_id como opción
-    CAMPOS_DETALLE = {}  # Campos de json_detalle que pasan al dataset, con su valor si faltan
     SCALAR_FEATURES = ()  # Features que no dependen del timeframe
     COLS_OBLIGATORIAS = ()  # Una predicción con NaN en estas columnas se descarta
 
@@ -78,38 +77,6 @@ class _ModeloOportunidades:
 
         # Accesos MySql
         self.ReOportunidades = RepositorioOportunidadesBuySell()
-
-    def convertir_dataset_entrenamiento(self, datos):
-        """
-        Convierte lista de (rows, columns) desde RepositorioOportunidades a DataFrame usable para entrenamiento IA.
-        """
-        filas, columnas = datos  # descomprimir (registros, nombres de columnas)
-        registros = []
-
-        for fila in filas:
-            row_dict = dict(zip(columnas, fila))
-
-            # Elimina columnas innecesarias para el modelo
-            keys_delete = ["id", "tipo", "subtipo", "origen", "timestamp", "fecha", "estado", "nota", "enviada"]
-            for key in keys_delete:
-                row_dict.pop(key, None)
-
-            json_detalle = row_dict.get("json_detalle")
-            if not json_detalle:
-                continue
-
-            try:
-                detalle = json.loads(json_detalle)
-                row_dict["datos_tecnicos"] = detalle.get("indicadores", {})
-                for campo, defecto in self.CAMPOS_DETALLE.items():
-                    row_dict[campo] = detalle.get(campo, defecto)
-
-                registros.append(row_dict)
-
-            except Exception as e:
-                print(f"convertir_dataset_entrenamiento(): {e}")
-
-        return pd.DataFrame(registros)
 
     def enriquecer_con_features(self, df, features: dict, columnas: tuple):
         """Agrega columnas al df a partir de {symbol: {columna: valor}}.
@@ -303,7 +270,6 @@ class _ModeloOportunidades:
             modelo.fit(X_train, y_train)
 
             self.modelo = modelo
-            self.feature_names = X.columns.tolist()
 
             # Calcular balance de clases
             class_counts = y.value_counts()
@@ -544,20 +510,10 @@ class ModeloOportunidadesSell(_ModeloOportunidades):
     CLAVE_UMBRAL = "umbral_sell"
     SUBTIPO = "gain"
     COL_HASH = "Opcion"
-    CAMPOS_DETALLE = {"profit": None, "roi": None}
     COLS_SENTIMIENTO = ("sentiment_score", "sentiment_3d_avg", "sentiment_7d_avg", "sentiment_patron")
     # ROI como feature importante para decisiones de venta
     SCALAR_FEATURES = ("roi",) + COLS_SENTIMIENTO
     COLS_OBLIGATORIAS = ("roi",)
-
-    # Ordena tareas para el entrenamiento del modelo de Sell
-    def run_entraminetoSell(self):
-        datos = self.ReOportunidades.obtener_por_tipo(tipo="sell")
-        if datos[0]:
-            df = self.convertir_dataset_entrenamiento(datos)
-            df = self.aplanar_datos_tecnicos(df)
-            self.entrenar_modelo(df)
-            self.save_modelo(file=self.modelo_name)
 
     def _features_externas(self, account):
         return MarketScreen().load_sentiment_features(account), self.COLS_SENTIMIENTO
@@ -576,24 +532,9 @@ class ModeloOportunidadesBuy(_ModeloOportunidades):
     CLAVE_UMBRAL = "umbral_buy"
     SUBTIPO = "rebalanceo"
     COL_HASH = "vehiculo"
-    CAMPOS_DETALLE = {"ganancia_precio": 0, "ganancia_inversion": 0, "dividend_yield": 0, "score": 0}
     COLS_CONSENSO = ("consenso_suma", "inst_score", "fh_buy_ratio")
     # Features específicas para Buy (precio deprimido)
     SCALAR_FEATURES = ("ganancia_precio", "ganancia_inversion", "dividend_yield", "score") + COLS_CONSENSO
 
-    def run_entrenamientoBuy(self):
-        """Ejecuta el entrenamiento del modelo Buy."""
-        datos = self.ReOportunidades.obtener_por_tipo(tipo="buy")
-        if datos[0]:
-            df = self.convertir_dataset_entrenamiento(datos)
-            df = self.aplanar_datos_tecnicos(df)
-            self.entrenar_modelo(df)
-            self.save_modelo(file=self.modelo_name)
-
     def _features_externas(self, account):
         return MarketScreen().load_consenso_features(account), self.COLS_CONSENSO
-
-
-if __name__ == "__main__":
-    AiSell = ModeloOportunidadesSell()
-    AiSell.run_entraminetoSell()
