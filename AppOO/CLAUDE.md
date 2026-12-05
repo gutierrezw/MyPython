@@ -458,7 +458,9 @@ Pasos, assets y notas del release: `20-Proyecto/ref-release.md`. Se lee entero a
   público y `mysqldump` no puede excluir columnas. Un `hijo_datos.sql` generado antes del 2026-11-29 no se sube: se
   regenera.
 - **Toda tabla creada desde el último release entra en el `mysqldump` del paso `[3/4]` de `export_hijo.bat`.** La
-  lista se escribe a mano, así que una tabla nueva no entra sola.
+  lista se escribe a mano, así que una tabla nueva no entra sola. **En pausa desde el 2026-12-05, con la versión
+  hijo:** la lista no se mantiene y, al retomar, se compara contra `SHOW TABLES`
+  (`20-Proyecto/ref-instalacion-hijo.md` § "Pausada el 2026-12-05 — cómo retomar"). La regla de `fin_banks` sigue.
 
 ---
 
