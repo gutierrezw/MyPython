@@ -1,10 +1,8 @@
 from Class_DataFrame import chart_margen_neto, chart_trazaplan, cagar_archivo
 from Modulos_Utilitarios import ui_section_bar
-from Modulos_Mysql import (
-    PlanInversion,
-    RepositorioOportunidadesBuySell,
-    BDsystem,
-)
+from Modulos_Mysql import BDsystem
+from Mysql_Inversion import PlanInversion
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Mysql_Performance import IPerformance
 from Modulos_python import (
     tk,

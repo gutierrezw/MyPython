@@ -28,8 +28,10 @@ from Modulos_python import (
     traceback,
     logging,
 )
-from Modulos_Mysql import BDsystem, PlanInversion, RepositorioOportunidadesBuySell
+from Modulos_Mysql import BDsystem
+from Mysql_Inversion import PlanInversion
 from Mysql_Market import MarketScreen
+from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Modulos_Comunes import performa_asset, detalle_book, read_csv_insert_diaria, proceso_update_performance
 from Modulos_Utilitarios import vehiculo_parm, margin_risk_status
 from Modulos_python import threading, time, yf
