@@ -11,7 +11,8 @@ import time
 
 from AppValuations.consenso_score import DIAS_HISTORIA_DIVERGENCIA_CRIPTO, divergencia_cripto, senal_cripto
 from Class_DataFrame import get_yfinance
-from Modulos_Mysql import BDsystem, MarketScreen, PlanInversion
+from Modulos_Mysql import BDsystem, PlanInversion
+from Mysql_Market import MarketScreen
 from Modulos_python import timedelta
 
 

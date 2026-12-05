@@ -1,5 +1,5 @@
 from Modulos_python import logging
-from Modulos_Mysql import MarketScreen
+from Mysql_Market import MarketScreen
 
 _logger = logging.getLogger("Sentimiento")
 

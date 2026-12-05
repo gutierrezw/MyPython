@@ -16,9 +16,9 @@ from Modulos_Mysql import (
     RepositorioOportunidadesBuySell,
     BDsystem,
     PlanInversion,
-    MarketScreen,
 )
 from Mysql_Estrategia import EstrategiaInversion
+from Mysql_Market import MarketScreen
 from Mysql_Performance import IPerformance
 from Class_Finance import scan_extractos, sync_binance_api
 from Class_IbFlex import Class_IbFlex

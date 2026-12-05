@@ -15,7 +15,8 @@ from Modulos_python import (
     f1_score,
     roc_auc_score,
 )
-from Modulos_Mysql import RepositorioOportunidadesBuySell, BDsystem, MarketScreen
+from Modulos_Mysql import RepositorioOportunidadesBuySell, BDsystem
+from Mysql_Market import MarketScreen
 from Modulos_Utilitarios import define_FileCache
 
 # Parámetros por defecto del modelo
