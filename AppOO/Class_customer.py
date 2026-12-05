@@ -82,10 +82,10 @@ from Class_DataFrame import (
 from Modulos_Mysql import (
     PlanInversion,
     RepositorioOportunidadesBuySell,
-    MarketScreen,
     BDsystem,
 )
 from Mysql_Estrategia import EstrategiaInversion
+from Mysql_Market import MarketScreen
 from Class_Analisis import AnalisisFCI, AnalisisCrypto, AnalisisStock
 from AppValuations.rebalance_engine import RebalanceEngine
 from AppValuations.valoracion_radar import valoracion_historial

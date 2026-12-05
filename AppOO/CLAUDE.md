@@ -355,7 +355,7 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
 **`valoracion_historia`**
 
 - **Lo que viene de `market` es copia del día de la foto, no un cálculo.** La lista es `_COLS_HISTORIA_EMPRESA`
-  (`Modulos_Mysql.py`), compartida por la lectura y el insert: entra lo que no se puede volver a bajar; precio,
+  (`Mysql_Market.py`), compartida por la lectura y el insert: entra lo que no se puede volver a bajar; precio,
   volumen y dividendos se reconstruyen desde Yahoo. Cada foto lleva la regla del 13F de ese día.
 - **Un 0 medido y un NULL sin dato no se promedian como lo mismo:** `eje_dividendo` 0 es "no paga" según el
   historial; `trailingAnnualDividendRate` es `DEFAULT NULL`, no el `'0'` de `market`; `val_cobertura` NULL es

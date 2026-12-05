@@ -61,10 +61,10 @@ from Class_gestion import GestionInversion
 from Mysql_Estrategia import EstrategiaInversion
 from Modulos_Mysql import (
     PlanInversion,
-    MarketScreen,
     RepositorioOportunidadesBuySell,
     BDsystem,
 )
+from Mysql_Market import MarketScreen
 from Modulos_Utilitarios import (
     style_app,
     ui_section_bar,

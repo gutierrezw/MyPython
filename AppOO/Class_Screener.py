@@ -1,4 +1,5 @@
-from Modulos_Mysql import MarketScreen, BDsystem
+from Modulos_Mysql import BDsystem
+from Mysql_Market import MarketScreen
 from Class_DataFrame import (
     set_yf_rate_limited,
     get_yfinance,

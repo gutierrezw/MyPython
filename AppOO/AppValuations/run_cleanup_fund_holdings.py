@@ -5,7 +5,7 @@ import logging
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 logging.basicConfig(level=logging.WARNING, format="%(message)s")
 
-from Modulos_Mysql import MarketScreen
+from Mysql_Market import MarketScreen
 
 market = MarketScreen()
 n = market.cleanup_fund_holdings_nulls()

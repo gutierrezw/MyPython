@@ -62,10 +62,10 @@ from Modulos_Mysql import (
     RepositorioOportunidadesBuySell,
     BDsystem,
     PlanInversion,
-    MarketScreen,
 )
 from Mysql_DiariaCNV import DiariaCNV
 from Mysql_IaTrace import IaTraceScreen
+from Mysql_Market import MarketScreen
 from Mysql_Performance import IPerformance
 from Class_customer import DataHub, TickerInfo
 from Class_ServiciosCrypto import ServiciosCrypto

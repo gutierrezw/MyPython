@@ -1,5 +1,5 @@
 from Modulos_python import feedparser, anthropic, logging, json, re, yf, time, os
-from Modulos_Mysql import MarketScreen
+from Mysql_Market import MarketScreen
 from Modulos_Utilitarios import read_json_tmp, write_json_tmp, track_claude_usage
 
 _logger = logging.getLogger("YouTubeScanner")

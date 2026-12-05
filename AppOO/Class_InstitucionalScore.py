@@ -11,7 +11,7 @@ from Modulos_python import (
     requests,
     time,
 )
-from Modulos_Mysql import MarketScreen
+from Mysql_Market import MarketScreen
 from Modulos_Utilitarios import read_json_tmp
 
 _logger = logging.getLogger("InstitucionalScore")

@@ -8,7 +8,8 @@ from Modulos_python import (
     Optional,
     List,
 )
-from Modulos_Mysql import BDsystem, MarketScreen
+from Modulos_Mysql import BDsystem
+from Mysql_Market import MarketScreen
 
 
 # =========================

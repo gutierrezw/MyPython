@@ -8,7 +8,8 @@ el usuario para este chat.
 """
 
 from Modulos_python import anthropic, datetime, json, math, timedelta
-from Modulos_Mysql import BDsystem, MarketScreen, RepositorioOportunidadesBuySell
+from Modulos_Mysql import BDsystem, RepositorioOportunidadesBuySell
+from Mysql_Market import MarketScreen
 from Mysql_IaTrace import IaTraceScreen
 from Modulos_Utilitarios import read_json_tmp, track_claude_usage
 from Class_customer import DataHub
