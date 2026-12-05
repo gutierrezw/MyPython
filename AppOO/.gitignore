@@ -67,8 +67,9 @@ portfolio_personal.csv
 trades_history.xlsx
 datos_personales/
 
-# Scripts de prueba/diagnóstico local
-AppTest/
+# Scripts de prueba/diagnóstico local; AppTest/* y no AppTest/ para que la excepción pueda reincluir un archivo
+AppTest/*
+!AppTest/graphify_refresh.py
 test_*.py
 backup_bdinv.bat
 
