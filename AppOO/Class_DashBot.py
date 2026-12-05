@@ -2197,7 +2197,8 @@ class Telegram:
         el precio sin recalcularla mostraria una cantidad vieja, mas chica que la vendible.
 
         `pos == 0` no corta: es el comportamiento previo y se conserva tal cual — sin posicion del
-        broker contra que topear, manda la cantidad del escenario.
+        broker contra que topear, manda la cantidad del escenario. En Stock esa orden la frena despues
+        `place_OrderStock` (`_venta_sin_posicion`), que no deja salir una SELL mayor que la posicion.
         """
         qty = DataHub.quantiza_qty(vehiculo, symbol, sell_data["cantidad sell"])
         res = {

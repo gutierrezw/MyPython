@@ -1213,7 +1213,7 @@ class DataHub:
         return "{:.{}f}".format(precio, calculate_decimal_places(tick_size))
 
     @staticmethod
-    def qty_comprometida_sell(account, vehiculo, symbol, excluir_order_id=None, logger=None):
+    def qty_comprometida_sell(account, vehiculo, symbol, excluir_order_id=None, logger=None, con_detalle=False):
         """Acciones de `symbol` ya comprometidas en ordenes de venta vivas, sin importar que agente
         las puso ni de que dia sean.
 
@@ -1237,10 +1237,13 @@ class DataHub:
 
         `logger` lo pasa el agente que llama para que el detalle quede en SU archivo — el metodo lo
         comparten Preservation y GainsCapture.
+
+        `con_detalle` devuelve ademas las ordenes contadas (`id/tipo=qty(status)`), para que quien
+        bloquea una venta diga cual hay que cancelar.
         """
         rows, ix = DataHub.RepositorioOportunidades.select_pending_orders(account, vehiculo, symbol)
         if not rows:
-            return 0.0
+            return (0.0, []) if con_detalle else 0.0
 
         total = 0.0
         detalle = []
@@ -1259,7 +1262,7 @@ class DataHub:
                 f"qty_comprometida_sell({vehiculo}/{symbol}): {total:g} en {len(detalle)} orden(es) → "
                 f"{' '.join(detalle)}"
             )
-        return total
+        return (total, detalle) if con_detalle else total
 
     @staticmethod
     def preservation_calc_qty(account, vehiculo, symbol, last, pct=0.33):
@@ -1500,6 +1503,18 @@ class MyOrders:
                 self.logger.warning(
                     f"place_OrderStock: origen={origen} | account={account} | symbol={symbol} | order={orden}"
                 )
+
+                # en una cuenta con margen IB acepta una SELL sin acciones y abre un corto: caso RELX, vendida
+                # y aun propuesta por Sell IA
+                if str(keys.get("side", "")).upper() == "SELL":
+                    motivo = self._venta_sin_posicion(account, symbol, float(keys.get("quantity") or 0), _intent)
+                    if motivo:
+                        self.logger.error(f"place_OrderStock: SELL bloqueada | symbol={symbol} | {motivo}")
+                        DataHub.add_alert(
+                            f"⛔ {symbol}: SELL bloqueada ({_intent or origen}) — {motivo}",
+                            telegram=True, tipo="orden",
+                        )
+                        return {}, {}, {}
 
                 response = self.IClient.place_order(account_id=account, order=orden)
 
@@ -2542,6 +2557,33 @@ class MyOrders:
         except Exception as e:
             self.logger.error(f"_conid_guardado({symbol}): {e}")
             return 0, ""
+
+    # motivo para no mandar una SELL de Stock que puede abrir un corto — "" si la posicion la cubre
+    def _venta_sin_posicion(self, account, symbol, qty, intent):
+        # la posicion es la de inversion, la misma que leen Preservation y GainsCapture. PRESERV y GAINS ya pasan su
+        # gate cruzado (H5) antes de llegar aca, y Preservation reemplaza su propio STOP: sumarle las ventas vivas la
+        # bloquearia a si misma
+        filas = PlanInversion().select_inversion(account=account, tipoin="Stock", ticket=symbol)
+        if filas is None:
+            if intent == "PRESERV":
+                # una proteccion no se queda sin salir por un error de lectura
+                self.logger.error(f"_venta_sin_posicion({symbol}): inversion no responde → PRESERV sale sin control")
+                return ""
+            return "la BD no responde: no se puede confirmar la posicion"
+        position = float(filas[0].get("position") or 0) if filas else 0.0
+        if qty > position:
+            return f"qty={qty:g} > posicion={position:g}"
+        if intent in ("PRESERV", "GAINS"):
+            return ""
+        comprometida, ordenes = DataHub.qty_comprometida_sell(
+            account, "Stock", symbol, logger=self.logger, con_detalle=True
+        )
+        if qty + comprometida > position:
+            return (
+                f"qty={qty:g} + comprometida={comprometida:g} > posicion={position:g} — "
+                f"cancelar antes: {' '.join(ordenes)}"
+            )
+        return ""
 
 
 # Superclase para unificar atributos de los activos
