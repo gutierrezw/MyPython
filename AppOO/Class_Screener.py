@@ -1,4 +1,5 @@
 from Modulos_Mysql import BDsystem
+from Mysql_13F import Fondos13F
 from Mysql_Market import MarketScreen
 from Class_DataFrame import (
     set_yf_rate_limited,
@@ -1019,7 +1020,7 @@ class Screener(tk.Frame):
 
         def _fetch():
             try:
-                h = self.ScMarket.load_screener_health(self.account)
+                h = Fondos13F().load_screener_health(self.account)
                 inconsistencias = h["fh_sin_symbol"] + h["market_sin_cusip"]
                 self.after(0, lambda: _apply(h, inconsistencias))
             except Exception as e:
@@ -2657,7 +2658,7 @@ class Screener(tk.Frame):
         if self._historia_win is not None and self._historia_win.winfo_exists():
             self._historia_win.destroy()
 
-        cruda = self.ScMarket.load_historia_13f(sym)
+        cruda = Fondos13F().load_historia_13f(sym)
         nombres = cruda.get("nombres", {})
         trimestres = historia_13f(cruda.get("filas", []), cruda.get("presencia", []))
         por_trimestre = {q["trimestre"]: q for q in trimestres}
@@ -3871,7 +3872,7 @@ def audit_portfolio(account):
             if not row.get("cusip"):
                 cusip = _resolve_cusip_from_edgar(sym, nombre_yf or nombre_db)
                 if cusip:
-                    market.update_market_cusip(sym, account, cusip)
+                    Fondos13F().update_market_cusip(sym, account, cusip)
                     cusips_upd += 1
                     _logger.warning(f"audit_portfolio: cusip resuelto {sym} → {cusip}")
 

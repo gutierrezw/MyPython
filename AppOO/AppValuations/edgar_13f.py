@@ -4,7 +4,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from Modulos_python import ET, logging, re, requests, time, date, timedelta
-from Mysql_Market import MarketScreen
+from Mysql_13F import Fondos13F
 
 _logger = logging.getLogger("InstitucionalScore")
 _EDGAR_HEADERS = {"User-Agent": "InversionesWildaga Research Bot (gutierrez.madrid.wilmer@example.com)"}
@@ -92,10 +92,10 @@ def sync_fund_filings(account: str = None, progress_cb=None) -> dict:
 
     account: si se pasa, filtra solo fondos con holdings en símbolos de esa cuenta (~7.7K vs 98K).
     """
-    market = MarketScreen()
-    funds = market.load_all_funds_with_cik(account=account)
+    fondos = Fondos13F()
+    funds = fondos.load_all_funds_with_cik(account=account)
     os.makedirs(_13F_SAVE_DIR, exist_ok=True)
-    cik_meta = market.load_fund_filings_cik_meta()
+    cik_meta = fondos.load_fund_filings_cik_meta()
     total = len(funds)
     downloaded, skipped, failed = 0, 0, 0
     hoy = date.today()
@@ -169,11 +169,11 @@ def sync_fund_filings(account: str = None, progress_cb=None) -> dict:
         pending_save.append((filename, cik, fund_name, filing_date, accession_no_dashes))
         downloaded += 1
         if len(pending_save) >= 100:
-            market.bulk_save_fund_filings(pending_save)
+            fondos.bulk_save_fund_filings(pending_save)
             pending_save.clear()
 
     if pending_save:
-        market.bulk_save_fund_filings(pending_save)
+        fondos.bulk_save_fund_filings(pending_save)
 
     return {"funds": total, "downloaded": downloaded, "skipped": skipped, "failed": failed}
 
@@ -226,9 +226,9 @@ def aprende_cusips_desde_emisores(account: str, emisores: dict, cusip_map: dict,
     extranjeros — primer caracter alfabetico — OpenFIGI no los indexa, asi que se
     aceptan con las reglas de ambiguedad.
     Retorna {symbol: cusip} de lo efectivamente escrito en market."""
-    market = MarketScreen()
+    fondos = Fondos13F()
     por_nombre = {}
-    for nombre, symbols in market.get_name_map(account).items():
+    for nombre, symbols in fondos.get_name_map(account).items():
         por_nombre.setdefault(normaliza_emisor(nombre), []).extend(symbols)
 
     candidatos = {}
@@ -250,7 +250,7 @@ def aprende_cusips_desde_emisores(account: str, emisores: dict, cusip_map: dict,
         if len(elegidos) != 1:
             continue
         if escribir:
-            market.update_market_cusip(symbol, account, elegidos[0])
+            fondos.update_market_cusip(symbol, account, elegidos[0])
         escritos[symbol] = elegidos[0]
     _logger.warning(
         f"aprende_cusips_desde_emisores: {len(emisores)} emisores sin cusip, "
@@ -295,9 +295,9 @@ def parse_13f_xml(filepath: str, filing_date) -> list:
 def sync_13f_holdings(account: str) -> dict:
     """Parsea XMLs 13F no procesados y pobla fund_holdings.
     Usa tabla fund_filings (processed=0) en vez de JSON temporal."""
-    market = MarketScreen()
-    unprocessed = market.load_unprocessed_filings()
-    cusip_map = market.get_cusip_map(account)
+    fondos = Fondos13F()
+    unprocessed = fondos.load_unprocessed_filings()
+    cusip_map = fondos.get_cusip_map(account)
 
     _logger.warning(f"sync_13f_holdings: {len(unprocessed)} XMLs pendientes")
 
@@ -307,7 +307,7 @@ def sync_13f_holdings(account: str) -> dict:
     for entry in unprocessed:
         xml_file = entry["filename"]
         cik = entry["cik"]
-        fund_id = market.get_fund_id_by_cik(cik)
+        fund_id = fondos.get_fund_id_by_cik(cik)
         if not fund_id:
             no_cargables.append((xml_file, "fondo no registrado"))
             continue
@@ -330,7 +330,7 @@ def sync_13f_holdings(account: str) -> dict:
 
     # Paso 2: bulk upsert fund_holdings
     _logger.warning("sync_13f_holdings: cargando estado previo de fund_holdings...")
-    prev_map = market.load_fund_holdings_prev()
+    prev_map = fondos.load_fund_holdings_prev()
 
     records = []
     inserted_holdings = 0
@@ -386,17 +386,17 @@ def sync_13f_holdings(account: str) -> dict:
         f"sync_13f_holdings: bulk insert {len(records)} registros "
         f"({inserted_holdings} directos, {inserted_options} opciones)..."
     )
-    market.bulk_upsert_fund_holdings(records)
+    fondos.bulk_upsert_fund_holdings(records)
 
     # Marcar como procesados en BD
-    market.mark_filings_processed(list(all_positions.keys()))
+    fondos.mark_filings_processed(list(all_positions.keys()))
 
     # Un filing que no se puede cargar queda fuera de la cola con processed=2. Sin esto se
     # recorre en cada corrida sin avanzar nunca: la unica condicion que lo cargaria es tener
     # el XML, y si el archivo no esta no vuelve solo (sync_fund_filings solo reintenta la
     # accession mas reciente del fondo). Medido 2026-11-06: 4152 filings atascados asi.
     if no_cargables:
-        market.mark_filings_processed([f for f, _m in no_cargables], estado=2)
+        fondos.mark_filings_processed([f for f, _m in no_cargables], estado=2)
         motivos = {}
         for _f, motivo in no_cargables:
             motivos[motivo] = motivos.get(motivo, 0) + 1
@@ -415,7 +415,7 @@ _MOVIMIENTOS_13F = ("Entran", "Suben", "Mantienen", "Bajan", "Salen", "Sin 13F a
 def historia_13f(filas: list, presencia: list) -> list:
     """Una fila por trimestre del 13F de un símbolo, con la regla de hoy y con la corregida. No escribe nada.
 
-    `filas` y `presencia` son las de `MarketScreen.load_historia_13f`. El trimestre es el de `report_date`, que es
+    `filas` y `presencia` son las de `Fondos13F.load_historia_13f`. El trimestre es el de `report_date`, que es
     la fecha de presentación: lo informado es la tenencia del trimestre anterior. Cada fondo entra con su última
     fila del trimestre y se compara contra su última fila del trimestre calendario anterior.
 

@@ -13,6 +13,7 @@ from Modulos_Utilitarios import (
     load_vehiculo_params,
 )
 from Modulos_Mysql import BDsystem
+from Mysql_13F import Fondos13F
 from Mysql_Estrategia import EstrategiaInversion
 from Mysql_Inversion import PlanInversion
 from Mysql_Market import MarketScreen
@@ -237,7 +238,7 @@ class AgentManager:
                 f"13FHoldings: archivos={result['xml_files']} "
                 f"holdings={result['inserted_holdings']} opciones={result['inserted_options']}"
             )
-            deleted = MarketScreen().cleanup_fund_holdings_nulls()
+            deleted = Fondos13F().cleanup_fund_holdings_nulls()
             self._log_edgar.warning(f"13FHoldings cleanup: eliminadas={deleted} filas NULL")
         except Exception as e:
             self._log_edgar.error(f"Agente_13FHoldings(): {e}")
