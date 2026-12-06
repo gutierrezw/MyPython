@@ -958,12 +958,10 @@ class GestionInversion(tk.Frame):
                     _rows[iid]["deleted"] = True
                 tree.delete(iid)
 
-        tk.Button(
-            btn_frame, text="+ Agregar", width=9, bg="#37474f", fg="white", font=("Segoe UI", 8), command=_add
-        ).pack(side=tk.LEFT, padx=(0, 4))
-        tk.Button(
-            btn_frame, text="✕ Eliminar", width=9, bg="#37474f", fg="white", font=("Segoe UI", 8), command=_delete
-        ).pack(side=tk.LEFT)
+        ttk.Button(btn_frame, text="+ Agregar", width=9, style="Flat.TButton", command=_add).pack(
+            side=tk.LEFT, padx=(0, 4)
+        )
+        ttk.Button(btn_frame, text="✕ Eliminar", width=9, style="Flat.TButton", command=_delete).pack(side=tk.LEFT)
 
         return lambda: list(_rows.values())
 
@@ -1024,41 +1022,46 @@ class GestionInversion(tk.Frame):
             r = 0
 
             # ── Objetivo ──────────────────────────────────────────────────────
-            _seccion(body, "Objetivo (texto por visión)", "#37474f", r)
+            _seccion(body, "Objetivo (texto por visión)", self.colors["session"]["neutral"], r)
             r += 1
             objetivo_entries = []
             for pr in plan_rows or []:
                 tk.Label(body, text=pr.get("vision", ""), width=14, anchor="e", **_lbl).grid(
                     row=r, column=0, padx=(8, 2), pady=3, sticky="e"
                 )
-                e = tk.Entry(body, bg="black", fg="white", insertbackground="white", font=("Segoe UI", 9))
+                e = tk.Entry(body, bg=self.bgcolor, fg="white", insertbackground="white", font=("Segoe UI", 9))
                 e.insert(0, pr.get("proyecto", ""))
                 e.grid(row=r, column=1, padx=(2, 8), pady=3, sticky="ew")
                 objetivo_entries.append(e)
                 r += 1
 
             # ── Riesgos ───────────────────────────────────────────────────────
-            _seccion(body, "Riesgos  /  Solución Potencial  (doble-click para editar)", "#c0392b", r)
+            _seccion(
+                body,
+                "Riesgos  /  Solución Potencial  (doble-click para editar)",
+                self.colors["session"]["danger"],
+                r,
+            )
             r += 1
             cols_rsg = [("ditem", "Riesgo", 340), ("observaciones", "Solución Potencial", 360)]
             fn_rsg = _make_list(body, r, riesgos_items, cols_rsg)
             r += 2
 
             # ── Tiempo/Energía ────────────────────────────────────────────────
-            _seccion(body, "Tiempo / Energía  (doble-click para editar)", "#37474f", r)
+            _seccion(body, "Tiempo / Energía  (doble-click para editar)", self.colors["session"]["neutral"], r)
             r += 1
             cols_1 = [("ditem", "Descripción", 710)]
             fn_esf = _make_list(body, r, esfuerzo_items, cols_1)
             r += 2
 
             # ── Económicos ────────────────────────────────────────────────────
-            _seccion(body, "Económicos  (doble-click para editar)", "#37474f", r)
+            _seccion(body, "Económicos  (doble-click para editar)", self.colors["session"]["neutral"], r)
             r += 1
             fn_eco = _make_list(body, r, economico_items, cols_1)
             r += 2
 
             # ── Personales ────────────────────────────────────────────────────
-            _seccion(body, "Personales  (doble-click para editar)", "#37474f", r)
+            _seccion(body, "Personales  (doble-click para editar)", self.colors["session"]["neutral"], r)
             r += 1
             fn_per = _make_list(body, r, personal_items, cols_1)
             r += 2
@@ -1118,10 +1121,24 @@ class GestionInversion(tk.Frame):
             win1.grid_columnconfigure(0, minsize=250, weight=0)
             win1.grid_columnconfigure(1, minsize=350, weight=1)
             ui_section_bar(
-                win1, rsg[0], bg="#c0392b", row=0, column=0, columnspan=1, font=("Segoe UI", 10, "bold"), pady=0
+                win1,
+                rsg[0],
+                bg=self.colors["session"]["danger"],
+                row=0,
+                column=0,
+                columnspan=1,
+                font=("Segoe UI", 10, "bold"),
+                pady=0,
             )
             ui_section_bar(
-                win1, rsg[1], bg="#1565c0", row=0, column=1, columnspan=1, font=("Segoe UI", 10, "bold"), pady=0
+                win1,
+                rsg[1],
+                bg=self.colors["session"]["ia"],
+                row=0,
+                column=1,
+                columnspan=1,
+                font=("Segoe UI", 10, "bold"),
+                pady=0,
             )
 
             # Configurar el Treeview para usar los scrollbars
@@ -1145,16 +1162,14 @@ class GestionInversion(tk.Frame):
             )
 
             prc = ["Precio \na \nPagar", "Tiempo/Energía", "Económicos", "Personales"]
-            precio_lbl = tk.Button(
+            precio_lbl = tk.Label(
                 wi30,
                 text=prc[0],
                 width=10,
                 height=23,
-                state="disabled",
                 font=("Segoe UI", 10, "bold"),
                 fg="white",
-                bg="#37474f",
-                relief=tk.FLAT,
+                bg=self.colors["session"]["neutral"],
             )
             tiempo = ttk.Treeview(wi31, columns=prc[1], show="headings", height=5, style="TFrame")
             tiempo.heading(prc[1], text=prc[1])

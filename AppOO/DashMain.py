@@ -5673,10 +5673,10 @@ class DashMain:
             btn_frame = tk.Frame(scrollable_frame, bg=self.colors["bgcolor"])
             btn_frame.grid(row=row, column=0, columnspan=2, pady=20)
 
-            save_btn = tk.Button(btn_frame, text="Guardar", width=10, command=save_envs)
+            save_btn = ttk.Button(btn_frame, text="Guardar", width=10, style="Flat.TButton", command=save_envs)
             save_btn.pack(side=tk.LEFT, padx=10)
 
-            cancel_btn = tk.Button(btn_frame, text="Cancel", width=10, command=eexit)
+            cancel_btn = ttk.Button(btn_frame, text="Cancel", width=10, style="Flat.TButton", command=eexit)
             cancel_btn.pack(side=tk.LEFT, padx=10)
 
             # Empaquetar canvas y scrollbar
