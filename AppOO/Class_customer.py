@@ -7339,13 +7339,13 @@ class MyWebsocket:
 
 # Class para el manejo de mensajes
 class MyMessageBox(tk.Toplevel):
-    def __init__(self, parent=None, bg="skyblue", fg="black", font=("Arial", 10)):
+    def __init__(self, parent=None, bg=None, fg=None, font=("Segoe UI", 9)):
         """Constructor para crear un cuadro de mensaje personalizado.
         Args:
         - title (str): Título de la ventana.
         - message (str): Mensaje que se mostrará.
-        - bg (str): Color de fondo.
-        - fg (str): Color del texto.
+        - bg (str): Color de fondo; por defecto el `bgcolor` de la app (spec-style-guide.md, Regla 4).
+        - fg (str): Color del texto; por defecto el `fgcolor` de la app.
         - font (tuple): Fuente del texto.
         """
         parent = get_root(parent)
@@ -7353,11 +7353,11 @@ class MyMessageBox(tk.Toplevel):
         self.withdraw()  # Ocultar hasta que se llame showinfo/askquestion
 
         # Crear la ventana modal
-        self.bg = bg
-        self.fg = fg
+        self.bg = bg or DataHub.colors["bgcolor"]
+        self.fg = fg or DataHub.colors["fgcolor"]
         self.font = font
         self.attributes("-toolwindow", 1)
-        self.configure(bg=bg)
+        self.configure(bg=self.bg)
 
         ancho_pantalla = self.winfo_screenwidth()
         alto_pantalla = self.winfo_screenheight()
@@ -7373,7 +7373,7 @@ class MyMessageBox(tk.Toplevel):
         self.geometry(f"{ancho_ventana}x{alto_ventana}+{x}+{y}")
         self.left = tk.Frame(self, bg=self.bg)
         self.right = tk.Frame(self, bg=self.bg)
-        self.bottom = ttk.Frame(self, padding=(3, 3, 15, 3), style="W.TFrame")
+        self.bottom = tk.Frame(self, bg=self.bg, padx=15, pady=3)
 
         self.bottom.pack(side=tk.BOTTOM, fill=tk.X)
         self.left.pack(side=tk.LEFT, fill=tk.Y)
@@ -7415,13 +7415,11 @@ class MyMessageBox(tk.Toplevel):
         message_label.pack(fill=tk.X, pady=20, expand=True)
 
         # Botón de cierre — withdraw en vez de destroy para permitir reutilización
-        close_button = tk.Button(
+        close_button = ttk.Button(
             self.bottom,
             text="Aceptar",
             width=8,
-            bg="grey",
-            fg="black",
-            font=self.font,
+            style="Flat.TButton",
             command=lambda: [done.set(True), self.withdraw()],
         )
         close_button.pack(side=tk.RIGHT, pady=10)
@@ -7467,23 +7465,19 @@ class MyMessageBox(tk.Toplevel):
         message_label.pack(fill=tk.X, pady=20, expand=True)
 
         # Botón Yes
-        yes = tk.Button(
+        yes = ttk.Button(
             self.bottom,
             text="Si",
             width=8,
-            bg="grey",
-            fg="black",
-            font=self.font,
+            style="Flat.TButton",
             command=lambda: respuesta("yes"),
         )
         # Botón No
-        no = tk.Button(
+        no = ttk.Button(
             self.bottom,
             text="No",
             width=8,
-            bg="grey",
-            fg="black",
-            font=self.font,
+            style="Flat.TButton",
             command=lambda: respuesta("no"),
         )
 
@@ -7532,29 +7526,33 @@ class MyMessageBox(tk.Toplevel):
             font=self.font,
         ).pack(fill=tk.X, padx=10, pady=(10, 2))
 
-        entry = tk.Entry(self.right, width=16, font=self.font, justify="right")
+        entry = tk.Entry(
+            self.right,
+            width=16,
+            font=self.font,
+            justify="right",
+            bg=self.bg,
+            fg=self.fg,
+            insertbackground=self.fg,
+        )
         entry.insert(0, str(inicial))
         entry.pack(padx=10, pady=(0, 4))
         entry.select_range(0, tk.END)
         entry.bind("<Return>", lambda _e: respuesta(True))
         entry.bind("<Escape>", lambda _e: respuesta(False))
 
-        cancelar = tk.Button(
+        cancelar = ttk.Button(
             self.bottom,
             text="Cancelar",
             width=8,
-            bg="grey",
-            fg="black",
-            font=self.font,
+            style="Flat.TButton",
             command=lambda: respuesta(False),
         )
-        aceptar = tk.Button(
+        aceptar = ttk.Button(
             self.bottom,
             text="Aceptar",
             width=8,
-            bg="grey",
-            fg="black",
-            font=self.font,
+            style="Flat.TButton",
             command=lambda: respuesta(True),
         )
         cancelar.pack(side=tk.RIGHT, padx=3, pady=6)
@@ -7611,7 +7609,16 @@ class MyMessageBox(tk.Toplevel):
         # doble clic o Enter aceptan; exportselection=False evita que la marca se pierda al pasar el foco a un botón
         marco = tk.Frame(self.right, bg=self.bg)
         marco.pack(fill=tk.BOTH, expand=True, pady=(0, 5))
-        lista = tk.Listbox(marco, width=54, height=filas, font=self.font, activestyle="none", exportselection=False)
+        lista = tk.Listbox(
+            marco,
+            width=54,
+            height=filas,
+            font=self.font,
+            bg=self.bg,
+            fg=self.fg,
+            activestyle="none",
+            exportselection=False,
+        )
         for etiqueta, _ in opciones:
             lista.insert(tk.END, etiqueta)
         lista.selection_set(0)
@@ -7624,22 +7631,18 @@ class MyMessageBox(tk.Toplevel):
             barra.pack(side=tk.RIGHT, fill=tk.Y)
         lista.focus_set()
 
-        aceptar = tk.Button(
+        aceptar = ttk.Button(
             self.bottom,
             text="Aceptar",
             width=8,
-            bg="grey",
-            fg="black",
-            font=self.font,
+            style="Flat.TButton",
             command=aceptar_seleccion,
         )
-        cancelar = tk.Button(
+        cancelar = ttk.Button(
             self.bottom,
             text="Cancelar",
             width=8,
-            bg="grey",
-            fg="black",
-            font=self.font,
+            style="Flat.TButton",
             command=lambda: respuesta(None),
         )
 
