@@ -252,6 +252,21 @@ class ClassAgenteIA:
             return True
         return (self._consenso_tag(symbol) or "SD") in self.filtro_senal
 
+    def _top_con_senal(self, ordenadas, top):
+        """Las primeras `top` oportunidades, ya ordenadas, que pasan el filtro de Señal del menú.
+
+        El TOP10 llamaba al handler de mensaje directo y salteaba el filtro que sí aplican los envíos de Buy y
+        Sell: un par cripto NEUTRO salía con el filtro en UNÁNIME, CONSENSO y TENDENCIA. Se filtra antes del corte
+        para que sigan saliendo `top`, y en orden para consultar `market` solo hasta juntarlas.
+        """
+        elegidas = []
+        for o in ordenadas:
+            if len(elegidas) == top:
+                break
+            if self._filtro_senal_ok(o.get("Symbol", "")):
+                elegidas.append(o)
+        return elegidas
+
     # Controla si el mensaje debe enviarse a Telegram según reglas:
     def Agente_message_Manager_sell(self, row):
         """
@@ -3798,7 +3813,7 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
             oportunidades = [o for o in self.sell_enviados.values() if _es_candidato(o)]
             if not oportunidades:
                 return []
-            return sorted(oportunidades, key=_score_hibrido, reverse=True)[:top]
+            return self._top_con_senal(sorted(oportunidades, key=_score_hibrido, reverse=True), top)
         except Exception as e:
             print(f"get_top_sell(): {e}")
             return []
@@ -4186,7 +4201,7 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
             oportunidades = [o for o in self.buy_enviados.values() if _es_candidato(o)]
             if not oportunidades:
                 return []
-            return sorted(oportunidades, key=_score_hibrido, reverse=True)[:top]
+            return self._top_con_senal(sorted(oportunidades, key=_score_hibrido, reverse=True), top)
         except Exception as e:
             print(f"get_top_buy(): {e}")
             return []
