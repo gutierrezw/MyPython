@@ -22,18 +22,15 @@ from Modulos_python import (
     math,
     pd,
     np,
-    re,
     mpatches,
     mdates,
     traceback,
     logging,
 )
 from Modulos_Mysql import BDsystem
-from Mysql_Inversion import PlanInversion
 from Mysql_Market import MarketScreen
-from Mysql_Oportunidades import RepositorioOportunidadesBuySell
-from Modulos_Comunes import performa_asset, detalle_book, read_csv_insert_diaria, proceso_update_performance
-from Modulos_Utilitarios import vehiculo_parm, margin_risk_status
+from Modulos_Comunes import performa_asset
+from Modulos_Utilitarios import vehiculo_parm, margin_risk_status, load_vehiculo_params
 from Modulos_python import threading, time, yf
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
@@ -2677,7 +2674,6 @@ class AnalisisStock(AnalisisBase):
     """Análisis específico para Acciones (IB)"""
 
     _LEVERAGE_PARAMS = {
-        "max_leverage": 1.8,
         "max_monthly_interest_pct": 0.02,
         "target_beta_portfolio": 1.2,
         "max_beta_portfolio": 1.5,
@@ -2733,9 +2729,9 @@ class AnalisisStock(AnalisisBase):
         threading.Thread(target=_cargar_y_render, daemon=True).start()
 
         # ========== CONTROL DE APALANCAMIENTO + SIMULADOR ==========
-        apal = self._evaluar_apalancamiento(resumen["total_valor"])
+        p = self._limites_apalancamiento()
+        apal = self._evaluar_apalancamiento(resumen["total_valor"], p)
         if apal:
-            p = self._LEVERAGE_PARAMS
             margen_max = max(0.0, apal["netliq"] * p["max_leverage"] - apal["gross_pos"])
 
             row = self.crear_seccion(frame, "Control de Apalancamiento (IB)", row)
@@ -2794,7 +2790,8 @@ class AnalisisStock(AnalisisBase):
                     )
 
                 def _col_risk(v):
-                    return "red" if v >= 2.0 else ("orange" if v >= 1.5 else "#2ecc71")
+                    mx = p["max_risk_real"]
+                    return "red" if v >= mx else ("orange" if v >= mx * 0.75 else "#2ecc71")
 
                 def _col_int(v):
                     mx = p["max_monthly_interest_pct"]
@@ -2846,7 +2843,13 @@ class AnalisisStock(AnalisisBase):
                         _delta_str(new_lev, apal["leverage"]),
                         _col_lev(new_lev),
                     ),
-                    ("Leverage máx dinámico", f"{apal['leverage_max_din']:.2f}x  (= 2 / β)", "–", "–", "white"),
+                    (
+                        "Leverage máx dinámico",
+                        f"{apal['leverage_max_din']:.2f}x  (= {p['max_risk_real']} / β)",
+                        "–",
+                        "–",
+                        "white",
+                    ),
                     (
                         "Beta Portfolio",
                         f"{apal['beta_portfolio']:.2f}  (target {p['target_beta_portfolio']})",
@@ -2856,7 +2859,7 @@ class AnalisisStock(AnalisisBase):
                     ),
                     (
                         "Risk Real (Lev×Beta)",
-                        f"{apal['risk_real']:.2f}  (límite 2.0)",
+                        f"{apal['risk_real']:.2f}  (límite {p['max_risk_real']})",
                         f"{new_risk:.2f}",
                         _delta_str(new_risk, apal["risk_real"]),
                         _col_risk(new_risk),
@@ -2976,7 +2979,17 @@ class AnalisisStock(AnalisisBase):
             _logger.error(f"obtener_lotes_desde_info(): {e}")
             return 0
 
-    def _evaluar_apalancamiento(self, total_valor):
+    def _limites_apalancamiento(self):
+        """Parámetros del simulador con los topes del plan (sesión Stock, `agente_ia`): `leverage_max` y
+        `risk_real_max`. Sin plan quedan los defaults del editor del plan."""
+        agente_ia = (load_vehiculo_params("Stock", {}, self.repositorio) or {}).get("agente_ia", {})
+        return {
+            **self._LEVERAGE_PARAMS,
+            "max_leverage": float(agente_ia.get("leverage_max", 1.8)),
+            "max_risk_real": float(agente_ia.get("risk_real_max", 2.0)),
+        }
+
+    def _evaluar_apalancamiento(self, total_valor, p):
         """Calcula métricas de apalancamiento y semáforos de riesgo.
         Usa stockmarketvalue e interest del ledger IB cuando están disponibles.
         """
@@ -2997,8 +3010,6 @@ class AnalisisStock(AnalisisBase):
         if netliq <= 0:
             return None
 
-        p = self._LEVERAGE_PARAMS
-
         # Preferir stockmarketvalue del ledger (fuente IB) sobre total calculado desde posiciones
         gross_pos = float(base.get("stockmarketvalue") or 0) or total_valor
         leverage = gross_pos / netliq
@@ -3014,7 +3025,7 @@ class AnalisisStock(AnalisisBase):
         risk_real = leverage * beta_port
         cash_balance = float(base.get("cashbalance") or 0)
         deuda = abs(cash_balance) if cash_balance < 0 else max(0.0, gross_pos - netliq)
-        leverage_max_din = 2.0 / beta_port
+        leverage_max_din = p["max_risk_real"] / beta_port
 
         # Interés real del ledger IB (MTD accrued); si no hay, estimar con tasa_ib
         interest_real = float(base.get("interest") or 0)
@@ -3039,7 +3050,7 @@ class AnalisisStock(AnalisisBase):
             "leverage_max_din": leverage_max_din,
             "color_leverage": _semaforo(leverage, p["max_leverage"] * 0.9, p["max_leverage"]),
             "color_beta": _semaforo(beta_port, p["target_beta_portfolio"], p["max_beta_portfolio"]),
-            "color_risk": _semaforo(risk_real, 1.5, 2.0),
+            "color_risk": _semaforo(risk_real, p["max_risk_real"] * 0.75, p["max_risk_real"]),
             "color_interest": _semaforo(
                 interest_pct, p["max_monthly_interest_pct"] * 0.8, p["max_monthly_interest_pct"]
             ),
