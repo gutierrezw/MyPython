@@ -112,22 +112,45 @@ class IaTraceScreen(BDsystem):  # ----------------------------------------------
         finally:
             conn.close()
 
-    def select_candidatos_ia(self, account: str, consenso_min: int = 4) -> list:
+    def select_candidatos_ia(self, account: str, consenso_min: int = 4, reentrada: bool = False) -> list:
         """Ex-cartera con buen consenso y sin marca de no reingreso — candidatos de entrada.
-        Una empresa nueva entra a cartera siempre por criterio humano (plan-valoracion § 5b)."""
+        Una empresa nueva entra a cartera siempre por criterio humano (plan-valoracion § 5b).
+
+        `reentrada` es el filtro del Re-entry Scanner: suma lo que el libro sabe de esa salida y deja solo las que
+        cerraron con ganancia y hoy cotizan bajo el costo medio de compra. Trae el `sector` y la `estrategia` de su
+        fila de `inversion`, con los que el scanner arma el sector interno y lo cruza contra los pesos de la
+        cartera; la estrategia es NULL si la fila ya no existe. El libro de la ex-cartera esta todo en USD y sin
+        splits (medido el 2026-12-07); `activa = 'N'` es lote cerrado, no anulado, asi que entra.
+        """
+        cols = (
+            "symbol, shortName, lastPrice, consenso_tag, consenso_suma, "
+            "inst_score, inst_ownership_pct, dividendYield, categoriaActivo"
+        )
+        libro, condicion, params = "", "", (account, consenso_min)
+        if reentrada:
+            cols += ", sector, i.estrategia, ganancia, costo_compra, ultima_venta"
+            libro = (
+                "JOIN (SELECT simbolo, SUM(gprealizadas) AS ganancia, "
+                "SUM(CASE WHEN cantidad > 0 THEN preciotrans * cantidad END) "
+                "/ NULLIF(SUM(CASE WHEN cantidad > 0 THEN cantidad END), 0) AS costo_compra, "
+                "MAX(CASE WHEN cantidad < 0 THEN fechahora END) AS ultima_venta "
+                "FROM booktrading WHERE cuenta = %s GROUP BY simbolo) b ON b.simbolo = market.symbol "
+                "LEFT JOIN (SELECT ticket, useraccount, estrategia FROM inversion) i "
+                "ON i.ticket = market.symbol AND i.useraccount = market.account "
+            )
+            condicion = "AND ganancia > 0 AND lastPrice < costo_compra "
+            params = (account, account, consenso_min)
         conn = self._conectar(tabla="ia_trace.candidatos")
         try:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT symbol, shortName, lastPrice, consenso_tag, consenso_suma, "
-                "inst_score, inst_ownership_pct, dividendYield, categoriaActivo "
-                "FROM market "
+                f"SELECT {cols} FROM market {libro}"
                 "WHERE account = %s AND consenso_suma >= %s "
                 "AND encartera = 'N' AND reingreso IS NULL "
-                "AND categoriaActivo NOT IN ('X') "
+                f"AND categoriaActivo NOT IN ('X') {condicion}"
                 "ORDER BY consenso_suma DESC, inst_score DESC "
                 "LIMIT 10",
-                (account, consenso_min),
+                params,
             )
             cols = [c[0] for c in cursor.description]
             return [dict(zip(cols, row)) for row in cursor.fetchall()]

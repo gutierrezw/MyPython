@@ -78,6 +78,7 @@ from Class_DataFrame import (
     draw_rentabilidad,
     draw_radar,
     color_senal,
+    sector_de_posicion,
 )
 from Modulos_Mysql import BDsystem
 from Mysql_Estrategia import EstrategiaInversion
@@ -3730,7 +3731,8 @@ class TickerInfo(MyOrders):
                 if symbol in self.info:
                     self.info[symbol]["account"] = account
                     self.info[symbol]["vehiculo"] = self.vehiculo
-                    self.info[symbol]["sector"] = position.get("sector")
+                    # el sector interno, el mismo de los pesos por sector: ni el de Yahoo ni el de FINVIZ
+                    self.info[symbol]["sector"] = sector_de_posicion(position)
                     self.info[symbol]["region"] = position.get("region")
                     self.info[symbol]["costobase"] = position.get("costobase", 0)
                     # Convertir código de estrategia a descripción para que coincida con grupo_activos()
@@ -3829,7 +3831,7 @@ class TickerInfo(MyOrders):
 
                     # actualiza metadata del activo para el rebalanceo
                     if symbol in self.info:
-                        self.info[symbol]["sector"] = position.get("sector")
+                        self.info[symbol]["sector"] = sector_de_posicion(position)
                         self.info[symbol]["region"] = position.get("region")
                         self.info[symbol]["costobase"] = position.get("costobase", 0)
                         # Convertir código de estrategia a descripción para que coincida con grupo_activos()

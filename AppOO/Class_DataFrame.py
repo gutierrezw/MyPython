@@ -2154,7 +2154,8 @@ def sectores(symbol=None):
         return value
 
 
-# sector de una posición de inversion, con los nombres de FINVIZ: lo comparten el gráfico de sector y su popup
+# sector interno de una posición de inversion (ni el de Yahoo ni el de FINVIZ): lo comparten el gráfico de sector, su
+# popup y el rebalanceo
 def sector_de_posicion(position):
     # el oro lo decide la estrategia, como en Tipo Activo: Yahoo pone las mineras en Basic Materials
     if position["estrategia"] == _ESTRATEGIA_ORO:

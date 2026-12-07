@@ -79,6 +79,7 @@ from Modulos_Utilitarios import (
     load_vehiculo_params,
 )
 from Class_AgentManager import AgentManager
+from AppValuations.rebalance_engine import BANDA_EQUILIBRIO, RebalanceEngine
 from ConvergIA.Scanner_Sentimiento import scan_sentimiento
 from ConvergIA.Interprete_Sentimiento import interpretar_sentimiento
 
@@ -186,6 +187,10 @@ class ClassAgenteIA:
         self.agent_manager = AgentManager(account=self.account, vehiculo=self.vehiculo)
 
     _BUY_TAGS = {"UNANIME", "CONSENSO", "TENDENCIA"}
+    # Re-entry Scanner: Señal minima de una ex-cartera para avisarla, y cada cuanto se recuerda mientras siga
+    # calificando. El recordatorio corta comprandola o marcandola ✗ en el Screener (market.reingreso = 'N')
+    _REENTRADA_SENAL_MIN = 3
+    _REENTRADA_RENOTIFY = 7 * 86400
     _SELL_TAGS = {"ALERTA", "SALIDA"}
     # Orden y etiqueta de cada clave en el teclado del filtro de Telegram — "SD" es el simbolo sin señal
     _SENAL_MENU = (
@@ -660,6 +665,34 @@ class ClassAgenteIA:
         except Exception as e:
             self.logger.error(f"Agente_ExtractoBBVA(): {e}")
 
+    @wait_rate(86400, persist=True, desc="Re-entry — ex-cartera con Señal ≥3, ganancia y precio bajo el costo (24h)",
+               nivel=2)
+    def Agente_ReentryScanner(self):
+        log = logging.getLogger("Agente.Stock")
+        try:
+            candidatos = self.IaTrace.select_candidatos_ia(
+                self.account, consenso_min=self._REENTRADA_SENAL_MIN, reentrada=True
+            )
+            motor = RebalanceEngine(DataHub, vehiculo="Stock")
+            saturados = [
+                c["symbol"] for c in candidatos if motor.sector_saturado(c["symbol"], c["sector"], c["estrategia"])
+            ]
+            avisos = []
+            for c in candidatos:
+                if c["symbol"] in saturados or not self._filtro_senal_ok(c["symbol"]):
+                    continue
+                DataHub.add_alert(
+                    self.message_format_reentrada(c), tipo="buy", dedup_key=f"reentrada:{c['symbol']}",
+                    renotify=self._REENTRADA_RENOTIFY,
+                )
+                avisos.append(c["symbol"])
+            log.warning(
+                f"Agente_ReentryScanner: candidatos={[c['symbol'] for c in candidatos]} "
+                f"sector_saturado={saturados} avisos={avisos}"
+            )
+        except Exception as e:
+            log.error(f"Agente_ReentryScanner(): {e}")
+
     @wait_rate(86400, persist=True, desc="AgIA — análisis diario portfolio + candidatos (Fase 1: observación)", nivel=2)
     def Agente_ClaudeIA(self):
         try:
@@ -896,7 +929,7 @@ class ClassAgenteIA:
                 items = sorted(data.get("items", []), key=lambda x: -x["gap"])
                 parts = " | ".join(
                     f"{it['name']}={it['peso']*100:.0f}%"
-                    + ("▼" if it["gap"] > 0.03 else "▲" if it["gap"] < -0.03 else "✓")
+                    + ("▼" if it["gap"] > BANDA_EQUILIBRIO else "▲" if it["gap"] < -BANDA_EQUILIBRIO else "✓")
                     for it in items[:6]
                 )
                 total = data.get("total_usd", 0)
@@ -3446,6 +3479,10 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
                     self.exec_modulo_async(self.Agente_GainsCapture())
                     self.Agente_Sentimiento()
                     self.Agente_InterpreteSentimiento()
+                    # los pesos por sector los arma graficos_main: sin ellos no se sabe si el sector esta saturado,
+                    # y el turno espera en vez de consumirse avisando sin ese filtro
+                    if DataHub.manager_buysell.get("sector"):
+                        self.Agente_ReentryScanner()
                     # self.Agente_ExtractoBBVA()  # DESACTIVADO — incompatible con Santander (UI diferente)
                     self.Agente_ClaudeIA()
                     self.Agente_SyncOrders()
@@ -3885,6 +3922,26 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
             return mensaje
         except Exception as e:
             self.logger.error(f"message_format_buy(): {e}")
+
+    def message_format_reentrada(self, c):
+        """Aviso del Re-entry Scanner: ex-cartera que salio con ganancia, hoy cotiza bajo el costo medio de compra y
+        tiene Señal. `c` es una fila de `select_candidatos_ia(..., reentrada=True)`."""
+        last, costo = float(c["lastPrice"]), float(c["costo_compra"])
+        venta = c["ultima_venta"]
+        mensaje = f"🔁 *Ex-cartera: ${c['symbol']} (@price: {last:.2f})*\n"
+        mensaje += "```\n"
+        mensaje += f"{str(c.get('shortName') or '')[:37]}\n"
+        mensaje += f"{'Métrica':<18} {'Valor':>12}\n"
+        mensaje += f"{'-' * 37}\n"
+        mensaje += f"{'Señal':<18} {c['consenso_tag']} ({int(c['consenso_suma']):+d})\n"
+        mensaje += f"{'Costo compra':<18} {costo:>12.2f}\n"
+        mensaje += f"{'Precio vs costo %':<18} {(last / costo - 1) * 100:>12.2f}\n"
+        mensaje += f"{'Ganancia (USD)':<18} {float(c['ganancia']):>12.2f}\n"
+        mensaje += f"{'Última venta':<18} {venta:%Y-%m-%d}\n"
+        mensaje += f"{'Días afuera':<18} {(datetime.now() - venta).days:>12}\n"
+        mensaje += "```\n"
+        mensaje += "Si no la querés de vuelta: ✗ en el Screener (menú de Symbol)."
+        return mensaje
 
     async def opportunity_handler_message_buy(self, hash_id, row, origen="system"):
         try:

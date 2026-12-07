@@ -8,14 +8,31 @@ from Modulos_python import (
     Optional,
     List,
 )
+from Class_DataFrame import sector_de_posicion
 from Modulos_Mysql import BDsystem
 from Mysql_Market import MarketScreen
+
+
+# Banda alrededor del objetivo de equiponderacion: mas de 3 puntos por encima es ▲ sobreponderado y por debajo ▼
+# subponderado. La comparten el texto de rebalanceo del agente IA y el sector saturado del Re-entry Scanner
+BANDA_EQUILIBRIO = 0.03
 
 
 # =========================
 # Otros Metodos Engine
 # =========================
 class MetodoEngine:
+    def sector_saturado(self, symbol: str, sector: str, estrategia: str = None) -> bool:
+        """El sector pesa en la cartera mas que el objetivo de equiponderacion mas la banda: el ▲ que ve el agente IA.
+
+        Compara el sector interno, el de `sector_de_posicion()` que arma los pesos, no el de Yahoo ni el de FINVIZ:
+        con `estrategia` de oro el activo cuenta como Oro. Un sector que la cartera no tiene pesa 0: nunca esta
+        saturado.
+        """
+        interno = sector_de_posicion({"ticket": symbol, "sector": sector, "estrategia": estrategia})
+        data = self._get_pesos_por_sector().get(interno)
+        return bool(data) and data["gap_pct"] < -BANDA_EQUILIBRIO
+
     def _get_dividendos_mensuales(self) -> Dict[str, float]:
         """
         Obtiene distribución mensual de dividendos proyectados desde MARKET.
