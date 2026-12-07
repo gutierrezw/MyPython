@@ -188,7 +188,7 @@ if __name__ == "__main__":
     cv2.draw()
     cv2.get_tk_widget().pack()
 
-    # cuentas = {'Stock': {'account': '<cuenta_ib>', 'divisa': 'USD'}}
+    # cuentas = {'Stock': {'account': <idcuenta de la sesion Stock>, 'divisa': 'USD'}}
     # cuentas = {'Crypto':{'account': 'B0000001', 'divisa': 'USD'}}
     cuentas = {
         "BBVA.ARS_BBVA": {"vehiculo_key": "BBVA.ARS", "account": "BBVA0001", "divisa": "ARS"},

@@ -1389,7 +1389,7 @@ class system_status(tk.Frame):
                             DataHub.WsClient.stop()
                     elif api_name == "Interactive Brokers":
                         # create_session() revalida la sesion REST y no toca el stream. El 2026-10-23 el boton
-                        # reporto "cuenta <cuenta_ib> verificada OK" con los precios congelados desde las 08:18 y
+                        # reporto "cuenta <Stock> verificada OK" con los precios congelados desde las 08:18 y
                         # cero smd+ nuevos en el gateway: las suscripciones solo se rearman en on_open, asi que
                         # hay que cerrar el socket — igual que las ramas de Binance, que llaman stop()
                         ib = DataHub.clients.get("Stock")

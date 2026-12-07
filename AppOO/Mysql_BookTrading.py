@@ -925,7 +925,7 @@ class BookTrading(PlanInversion):  # -------------------------------------------
             self.logger.error(f"select_botcrypto_performance({account}): {e}")
             return [], []
 
-    def sync_splits(self, account="<cuenta_ib>"):
+    def sync_splits(self, account):
         """Detecta splits via yfinance para posiciones abiertas (stock>0), registra en bdinv.split
         solo splits ocurridos después de la primera compra del símbolo, y aplica pendientes.
         Returns dict {nuevos, aplicados, residuos}."""

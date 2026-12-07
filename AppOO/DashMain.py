@@ -2318,7 +2318,7 @@ class DashMain:
         self.Estrategia = EstrategiaInversion()
         self.RepositorioOportunidades = RepositorioOportunidadesBuySell()
         _sesion = BDsystem.get_sesion_by_vehiculo("Stock")
-        self.account = _sesion.get("idcuenta", "<cuenta_ib>") if _sesion else "<cuenta_ib>"
+        self.account = _sesion["idcuenta"]
         _sesion_crypto = BDsystem.get_sesion_by_vehiculo("Crypto")
         self.account_crypto = _sesion_crypto.get("idcuenta", "B0000001") if _sesion_crypto else "B0000001"
 
@@ -4290,7 +4290,7 @@ class DashMain:
             positions = self.PlanInversion.select_inversion(tipoin="Stock", ticket="all")
             for position in positions:
                 symbol = convierte_ticket_crypto(position["ticket"])
-                market, ix = self.Market.select(account="<cuenta_ib>", symbol=symbol)
+                market, ix = self.Market.select(account=self.account, symbol=symbol)
 
                 if market:
                     last = market[0][ix.index("lastDividendValue")] or 0
@@ -4342,7 +4342,7 @@ class DashMain:
 
             for position in cartera:
                 symbol = convierte_ticket_crypto(position["ticket"])
-                market, ix = self.Market.select(account="<cuenta_ib>", symbol=symbol)
+                market, ix = self.Market.select(account=self.account, symbol=symbol)
 
                 exdiv, rend, dividends = "", 0.0, [0] * 12
                 if market:
@@ -4401,7 +4401,7 @@ class DashMain:
 
             for position in cartera:
                 symbol = convierte_ticket_crypto(position["ticket"])
-                market, ix = self.Market.select(account="<cuenta_ib>", symbol=symbol)
+                market, ix = self.Market.select(account=self.account, symbol=symbol)
 
                 exdiv, rend, dividends = "", 0.0, [0] * 12
                 if market:
@@ -4980,7 +4980,7 @@ class DashMain:
         # Diversificación por dividendo
         parm = {
             "titulo": "Proyección y Cobro Dividendos",
-            "account": "<cuenta_ib>",
+            "account": self.account,
             "vehiculo": "Stock",
             "cchart": self.cchart,
             "legend": "outside upper right",

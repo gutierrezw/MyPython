@@ -69,7 +69,7 @@ class MetodoEngine:
 
             # Consultar meses de pago desde MARKET
             try:
-                sql_result, columns = market.select(account="<cuenta_ib>", symbol=symbol)
+                sql_result, columns = market.select(account=self.account_stock, symbol=symbol)
                 if not sql_result:
                     continue
 
@@ -131,7 +131,7 @@ class MetodoEngine:
         # Consultar meses de pago desde MARKET
         try:
             market = MarketScreen()
-            sql_result, columns = market.select(account="<cuenta_ib>", symbol=symbol)
+            sql_result, columns = market.select(account=self.account_stock, symbol=symbol)
             if not sql_result:
                 return False
 
@@ -552,6 +552,8 @@ class RebalanceEngine(MetodoEngine):
     def __init__(self, DataHub: Dict, vehiculo: Optional[str] = None):
         self.info = DataHub.info
         self.datahub = DataHub
+        # monthDividendsPay se lee de las filas de Stock de market, sea cual sea el vehículo
+        self.account_stock = BDsystem.get_sesion_by_vehiculo("Stock")["idcuenta"]
 
         self.gaps: Dict = {}
         self.normalized_gaps: Dict = {}

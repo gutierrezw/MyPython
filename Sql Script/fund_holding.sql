@@ -34,12 +34,12 @@ SELECT
     COUNT(*) AS fh_en_market,
     (SELECT COUNT(*) FROM fund_holdings WHERE cusip IS NOT NULL) AS fh_total
 FROM fund_holdings fh
-WHERE fh.symbol IN (SELECT symbol FROM market WHERE account = '<cuenta_ib>');
+WHERE fh.symbol IN (SELECT symbol FROM market WHERE account = (SELECT idcuenta FROM sesion WHERE vehiculo = 'Stock'));
 
 -- Cuántos fondos distintos tienen al menos 1 símbolo de nuestro market
 SELECT COUNT(DISTINCT fh.fund_id) AS fondos_relevantes
 FROM fund_holdings fh
-WHERE fh.symbol IN (SELECT symbol FROM market WHERE account = '<cuenta_ib>');
+WHERE fh.symbol IN (SELECT symbol FROM market WHERE account = (SELECT idcuenta FROM sesion WHERE vehiculo = 'Stock'));
 
 
 SELECT option_type, COUNT(*) total

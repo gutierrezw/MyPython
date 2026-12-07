@@ -236,7 +236,7 @@ class Class_IbReconcile:
         "MATIC.USD-PAXOS", "ETH.USD-PAXOS", "BTC.USD-PAXOS",
     }
 
-    def reconcile_from_db(self, account: str, period_start: str,
+    def reconcile_from_db(self, account: str, ib_account: str, period_start: str,
                           period_end: str = None,
                           exclude: set = None) -> pd.DataFrame:
         """
@@ -244,6 +244,7 @@ class Class_IbReconcile:
         Requiere que la tabla esté poblada via Class_IbFlex.import_to_db().
 
         account      : cuenta booktrading (ej: 'B0000001')
+        ib_account   : cuenta de IB en ib_flex_trades (sesion.idcuentaIB o, si está vacía, idcuenta)
         period_start : fecha inicio 'YYYY-MM-DD'
         period_end   : fecha fin  'YYYY-MM-DD' (opcional, por defecto el último día que trae Flex)
         exclude      : set de símbolos a omitir (default: CORPORATE_ACTION_SYMBOLS)
@@ -254,7 +255,6 @@ class Class_IbReconcile:
         """
         if exclude is None:
             exclude = self.CORPORATE_ACTION_SYMBOLS | self.db.get_bt_delisted_symbols(account)
-        ib_account = self.db.get_sesion_ib_account(account) if hasattr(self.db, "get_sesion_ib_account") else "<cuenta_ib>"
         net_rows = self.db.get_ib_trades_net(ib_account, period_start, period_end)
         if not net_rows:
             return pd.DataFrame()

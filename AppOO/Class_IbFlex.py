@@ -265,7 +265,7 @@ class Class_IbFlex:
         nunca habrian recibido el exec_id sin borrar y recargar la tabla.
 
         db         : RepositorioOportunidadesBuySell
-        account_id : ej. '<cuenta_ib>'
+        account_id : cuenta de IB (sesion.idcuentaIB o, si está vacía, idcuenta de Stock)
         raw        : contenido ya descargado/leído (opcional — evita segunda descarga)
         Retorna dict con {total, inserted, updated, skipped, errors}. errors va aparte de skipped:
         una fila que falla no es una fila sin cambios, y contarlas juntas hace que un import

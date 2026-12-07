@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS `ib_flex_trades` (
 
     -- Identificación
     `transaction_id`    BIGINT          NOT NULL,               -- TransactionID (IB execution_id)
-    `account_id`        VARCHAR(20)     NOT NULL,               -- ClientAccountID  (ej: <cuenta_ib>)
+    `account_id`        VARCHAR(20)     NOT NULL,               -- ClientAccountID  (la cuenta de IB)
     `symbol`            VARCHAR(20)     NOT NULL,               -- Symbol
     `currency`          VARCHAR(10)     NOT NULL,               -- CurrencyPrimary
     `conid`             BIGINT          DEFAULT NULL,           -- IB Contract ID

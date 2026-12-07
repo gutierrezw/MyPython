@@ -1078,7 +1078,7 @@ class ClassAgenteIA:
         conid_map = {p.get("ticket"): (p.get("conid"), p.get("useraccount")) for p in positions}
         # la cuenta la traen las posiciones (`useraccount`) y es la que se usa para consultar los
         # lotes. `self.account` no sirve: es siempre la de Stock, porque DashBot se construye sobre
-        # esa sesion, y en Crypto logueaba <cuenta_ib> contra posiciones B0000001
+        # esa sesion, y en Crypto logueaba la cuenta de Stock contra posiciones B0000001
         _cuentas_pos = sorted({p.get("useraccount") for p in positions if p.get("useraccount")})
         # la cuenta de la sesion del vehiculo no se loguea —es la misma— pero se contrasta: un
         # descuadre deja toda consulta por cuenta vacia sin excepcion y el sintoma visible seria

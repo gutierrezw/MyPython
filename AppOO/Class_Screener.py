@@ -4205,7 +4205,7 @@ def sync_valoracion_semanal(account: str) -> dict:
 
 if __name__ == "__main__":
     print("Iniciando cleanup_market ...")
-    result = cleanup_market(account="<cuenta_ib>")
+    result = cleanup_market(account=BDsystem.get_sesion_by_vehiculo("Stock")["idcuenta"])
     print(f"  total símbolos      : {result['total']}")
     print(f"  batches exitosos    : {result['batches_ok']}")
     print(f"  quote actualizados  : {result['quote_actualizados']}")

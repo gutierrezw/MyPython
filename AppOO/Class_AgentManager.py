@@ -728,7 +728,7 @@ class AgentManager:
                 self._log_infra.error(f"_ib_reconcile_check(): sin date_min en ib_flex_trades para {ib_account}")
                 return
             rec  = Class_IbReconcile(db)
-            df   = rec.reconcile_from_db(bt_account, period_start)
+            df   = rec.reconcile_from_db(bt_account, ib_account, period_start)
             diffs = df[df["diff"].abs() > 0.001]
             if diffs.empty:
                 return
@@ -1125,7 +1125,7 @@ class AgentManager:
             positions = self.PlanInversion.select_inversion(tipoin=vehiculo, ticket="all")
             # la cuenta la traen las posiciones (`useraccount`) y es la que se usa para consultar
             # los lotes. `self.account` no sirve: AgentManager se construye con la de Stock y en
-            # Crypto logueaba <cuenta_ib> contra posiciones B0000001
+            # Crypto logueaba la cuenta de Stock contra posiciones B0000001
             _cuentas_pos = sorted({p.get("useraccount") for p in positions if p.get("useraccount")})
             # la cuenta de la sesion del vehiculo no se loguea —es la misma— pero se contrasta: un
             # descuadre deja toda consulta por cuenta vacia sin excepcion y el sintoma visible

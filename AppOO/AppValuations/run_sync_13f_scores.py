@@ -6,8 +6,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 logging.basicConfig(level=logging.WARNING, format="%(message)s")
 
 from Class_InstitucionalScore import sync_13f_scores
+from Modulos_Mysql import BDsystem
 
-ACCOUNT = "<cuenta_ib>"
+ACCOUNT = BDsystem.get_sesion_by_vehiculo("Stock")["idcuenta"]
 
 print("=" * 70)
 print("sync_13f_scores — recalcula inst_score blendando yfinance + 13F")

@@ -1,3 +1,4 @@
+from Modulos_Mysql import BDsystem
 from Mysql_Inversion import PlanInversion
 from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 from Mysql_Performance import IPerformance
@@ -212,4 +213,4 @@ if __name__ == "__main__":
     ROportunidades = RepositorioOportunidadesBuySell()
 
     # app(account='B0000001', insert=False)
-    app(account="<cuenta_ib>", insert=True)
+    app(account=BDsystem.get_sesion_by_vehiculo("Stock")["idcuenta"], insert=True)

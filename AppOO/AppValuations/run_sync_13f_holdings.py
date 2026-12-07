@@ -6,9 +6,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 logging.basicConfig(level=logging.WARNING, format="%(message)s")
 
+from Modulos_Mysql import BDsystem
 from edgar_13f import sync_13f_holdings
 
-ACCOUNT = "<cuenta_ib>"
+ACCOUNT = BDsystem.get_sesion_by_vehiculo("Stock")["idcuenta"]
 
 print("=" * 70)
 print(f"sync_13f_holdings — parsea XMLs 13F y pobla fund_holdings — cuenta: {ACCOUNT}")

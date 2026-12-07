@@ -278,7 +278,7 @@ class IPerformance(BDsystem):  # -----------------------------------------------
         la usa proceso_update_performance cuando la diaria ya está bien y la performa quedó vieja.
 
         Args:
-            account:  id de cuenta (ej: '<cuenta_ib>')
+            account:  idcuenta de la sesion del vehículo
             vehiculo: tipo de inversión (ej: 'Stock', 'Crypto')
             desde:    date o str 'YYYY-MM-DD' — fecha de inicio de la purga (inclusive)
             diaria:   False deja la diaria intacta y borra solo la performa
