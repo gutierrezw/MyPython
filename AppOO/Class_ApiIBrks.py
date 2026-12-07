@@ -5,7 +5,6 @@ from Modulos_python import (
     time,
     webbrowser,
     threading,
-    traceback,
     datetime,
     textwrap,
     Dict,
@@ -73,7 +72,7 @@ class IB:
                 f"No se pudo conectar al Portal Cliente. Asegúrate de que está en ejecución. {error}",
             )
 
-    def create_session(self, set_server=True) -> bool:
+    def create_session(self) -> bool:
         """Override no-interactivo: avisa en log pero nunca llama input() desde un thread daemon."""
         try:
             auth_response = self.is_authenticated()
@@ -346,7 +345,6 @@ class IB:
         ----
         Dict
         """
-        version = self.api_version
         if mode == "json":
             headers = {"Content-Type": "application/json"}
         elif mode == "form":
