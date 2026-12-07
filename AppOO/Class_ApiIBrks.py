@@ -13,47 +13,24 @@ from Modulos_python import (
     logging,
 )
 from Modulos_Mysql import BDsystem
-from Class_Ibrks import IBClient
 
 
 # --- Interactive Brokers -----------------------------------------------------------------------------------------
-class IB(IBClient):
+class IB:
     # Mercados tal como IB los escribe en el paréntesis de companyHeader. La búsqueda de símbolos no trae currency,
     # así que ese paréntesis es el único dato del mercado. Los OTC van en un nivel aparte: en BIL, BHP en VALUE
     # sale antes que el ETF en ARCA
     MERCADOS_US = ("NYSE", "NASDAQ", "AMEX", "ARCA", "BATS", "IEX")
     MERCADOS_US_OTC = ("PINK", "VALUE")
 
-    def __init__(
-        self,
-        username: str = None,
-        account: str = None,
-        client_gateway_path: str = None,
-        is_server_running: bool = True,
-    ) -> None:
-        """Initialize a new instance of the IBClient Object.
-
-        Usage:
-        ----
-            >>> ib_paper_session = IBClient(
-                username='IB_PAPER_USERNAME',
-                account='IB_PAPER_ACCOUNT'
-                )
-            >>> ib_paper_session
-            >>> ib_regular_session = IBClient(
-                username='IB_REGULAR_USERNAME',
-                account='IB_REGULAR_ACCOUNT'
-                )
-            >>> ib_regular_session
-            :rtype: object
-        """
+    def __init__(self) -> None:
+        """Cliente de la Web API de IB contra el Client Portal Gateway local. La cuenta sale de la sesión Stock."""
 
         sesion = BDsystem.get_sesion_by_vehiculo("Stock")
-        IBClient.__init__(
-            self, username=sesion["iduser"], account=sesion["idcuenta"], is_server_running=is_server_running
-        )
+        self.account = sesion["idcuenta"]
+        self.authenticated = False
+        self.api_version = "v1/"
 
-        # Sobreescribe puerto (IBClient usa 5000, IB usa 5501)
         self.ib_gateway_host = r"https://localhost"
         self.ib_gateway_port = r"5501"
         self.ib_gateway_path = self.ib_gateway_host + ":" + self.ib_gateway_port
@@ -120,39 +97,9 @@ class IB(IBClient):
     # valida connection de IB()
     def ib_is_connet(self) -> bool:
         connect = False
-        if self._is_server_running:
-            if self.is_authenticated("connected") and self.is_authenticated("authenticated"):
-                connect = True
+        if self.is_authenticated("connected") and self.is_authenticated("authenticated"):
+            connect = True
         return connect
-
-    # ===========================================================
-    # asegura conecction antes de cualquier requests
-    # ===========================================================
-    def ensure_connection(self) -> None:
-        """
-        Garantiza que el Gateway esté vivo y la sesión autenticada.
-        Lanza RuntimeError si no es recuperable.
-        """
-
-        try:
-            status = self.is_authenticated(check=True)
-        except Exception as exc:
-            raise RuntimeError("Gateway no responde") from exc
-
-        if not status:
-            raise RuntimeError("Respuesta inválida del gateway")
-
-        if not status.get("authenticated", False):
-            logging.warning("Sesión no autenticada, intentando reautenticar")
-
-            self.validate()
-            reauth = self.reauthenticate()
-
-            status = self.is_authenticated(check=True)
-            if not status.get("authenticated", False):
-                raise RuntimeError(
-                    f"Sesión IBKR no autenticada. Requiere login web en {self.ib_gateway_host}:{self.ib_gateway_port}"
-                )
 
     # ===========================================================
     # Keep-alive (background)
@@ -168,6 +115,48 @@ class IB(IBClient):
         endpoint = r"tickle"
         req_type = "POST"
         content = self._make_request(endpoint=endpoint, req_type=req_type)
+
+        return content
+
+    def validate(self) -> Dict:
+        """Validates the current session for the SSO user."""
+
+        endpoint = r"sso/validate"
+        req_type = "GET"
+        content = self._make_request(endpoint=endpoint, req_type=req_type)
+
+        return content
+
+    def reauthenticate(self) -> Dict:
+        """Reauthenticates to the Brokerage system as long as there is a valid SSO session, see /sso/validate."""
+
+        endpoint = r"iserver/reauthenticate"
+        req_type = "POST"
+        content = self._make_request(endpoint=endpoint, req_type=req_type)
+
+        return content
+
+    def server_accounts(self):
+        """
+        Returns a list of accounts the user has trading access to, their
+        respective aliases and the currently selected account. Note this
+        endpoint must be called before modifying an order or querying
+        open orders.
+        """
+
+        endpoint = "iserver/accounts"
+        req_type = "GET"
+        content = self._make_request(endpoint=endpoint, req_type=req_type)
+
+        return content
+
+    def update_server_account(self, account_id: str) -> Dict:
+        """Sets the account selected for the API session (orders, trades) when the user has several accounts."""
+
+        endpoint = "iserver/account"
+        req_type = "POST"
+        params = {"acctId": account_id}
+        content = self._make_request(endpoint=endpoint, req_type=req_type, params=params)
 
         return content
 
@@ -282,9 +271,6 @@ class IB(IBClient):
         except Exception as e:
             logging.error(f"start_tickle(): {e}")
 
-    def stop_tickle(self):
-        self._tickle_stop.set()
-
     def is_authenticated(self, check: bool = False) -> Dict:
         """Checks if session is authenticated.
 
@@ -313,6 +299,36 @@ class IB(IBClient):
             return content
         except Exception as error:
             print("[is_authenticated()]: {}".format(error))
+
+    def _set_server(self) -> bool:
+        """Verifica que la cuenta de la sesión Stock esté entre las cuentas del gateway; si el gateway no devuelve
+        cuentas, la selecciona."""
+
+        server_account_content = self.server_accounts()
+
+        if server_account_content and "accounts" in server_account_content:
+            accounts = server_account_content["accounts"]
+            if self.account in accounts:
+                self.logger.warning(f"_set_server(): cuenta {self.account} verificada OK")
+                return True
+            self.logger.error(
+                f"_set_server(): cuenta {self.account} NO encontrada en IBKR accounts={accounts} — reconexión bloqueada"
+            )
+            return False
+
+        server_update_content = self.update_server_account(account_id=self.account)
+        server_account_content = self.server_accounts()
+
+        if (server_account_content and "accounts" in server_account_content) or (
+            server_update_content and "message" in server_update_content
+        ):
+            self.logger.warning("_set_server(): servidor actualizado OK")
+            return True
+        self.logger.error(
+            f"_set_server(): no se pudo verificar servidor — accounts={server_account_content} "
+            f"update={server_update_content}"
+        )
+        return False
 
     def _headers(self, mode: str = "json") -> Dict:
         """Builds the headers.
@@ -584,8 +600,6 @@ class IB(IBClient):
         url = self._build_url(endpoint=endpoint)
         headers = self._headers(mode=headers)
 
-        # self.ensure_connection()
-
         try:
             # Log de la petición
             self.logger.info(f"_make_request(): {req_type} {url} | params={params} | json={json}")
@@ -814,50 +828,6 @@ class IB(IBClient):
             print("[place_order()]: {}".format(e))
             return {}
 
-    def place_orders(self, account_id: str, orders: List[Dict]) -> Dict:
-        """
-        An extension of the `place_order` endpoint but allows for a list of orders. Those orders may be
-        either a list of dictionary objects or a list of IBOrder objects.
-
-        NAME: account_id
-        DESC: The account ID you wish to place an order for.
-        TYPE: String
-
-        NAME: orders
-        DESC: Either a list of IBOrder objects or a list of dictionaries with the specified payload.
-        TYPE: List<IBOrder Object> or List<Dictionary>
-        """
-
-        # EXTENDED THIS
-        if type(orders) is list:
-            orders = orders
-        else:
-            orders = orders
-
-        # define request components
-        endpoint = r"iserver/account/{}/orders".format(account_id)
-        req_type = "POST"
-        content = self._make_request(endpoint=endpoint, req_type=req_type, json=orders)
-
-        return content
-
-    def order_confirm(self, replyid=None):
-        """
-        An extension of the `place_confirm` endpoint but allows to confirm id orders.
-
-        NAME: replyid
-        DESC: The number ID to place an order.
-        TYPE: String
-        """
-        endpoint = "iserver/reply/{}".format(replyid)
-        print(endpoint)
-        json_body = {"confirmed": True}
-        req_type = "POST"
-        content = self._make_request(endpoint=endpoint, req_type=req_type, json=json_body)
-        # gwi001 json = json_body
-
-        return content
-
     def orderconfirm(self, replyid: str) -> str:
         """
         Confirma una orden que requiere respuesta.
@@ -887,31 +857,6 @@ class IB(IBClient):
         except Exception as e:
             self.logger.error(f"orderconfirm(): {e}")
             return json.dumps({"error": str(e)})
-
-    def deleteorder(self, account_id=None, customer_order_id=None):
-        """Provisional Deletes the order specified by the customer order ID.
-
-        NAME: account_id
-        DESC: The account ID you wish to place an order for.
-        TYPE: String
-
-        NAME: customer_order_id
-        DESC: The customer order ID for the order you wish to DELETE.
-        TYPE: String
-        """
-
-        # define request components
-        base_url = f"{self.ib_gateway_host}:{self.ib_gateway_port}/v1/api/"
-        endpoint = r"iserver/account/{}/order/{}".format(account_id, customer_order_id)
-        req_type = "DELETE"
-        reply_url = "".join([base_url, endpoint])
-        order_req = requests.post(
-            url=reply_url,
-            verify=False,
-        )
-        content = json.dumps(order_req.json(), indent=2)
-
-        return content
 
     def delete_order(self, account_id: str, customer_order_id: str) -> Dict:
         """Deletes the order specified by the customer order ID.
@@ -958,29 +903,6 @@ class IB(IBClient):
 
         return content
 
-    def place_order_reply(self, reply_id: str = None, reply: str = None):
-        """
-        An extension of the `place_order` endpoint but allows for a list of orders. Those orders may be
-        either a list of dictionary objects or a list of IBOrder objects.
-
-        NAME: account_id
-        DESC: The account ID you wish to place an order for.
-        TYPE: String
-
-        NAME: orders
-        DESC: Either a list of IBOrder objects or a list of dictionaries with the specified payload.
-        TYPE: List<IBOrder Object> or List<Dictionary>
-        """
-
-        # define request components
-        endpoint = r"iserver/reply/{}".format(reply_id)
-        req_type = "POST"
-        reply = {"confirmed": reply}
-
-        content = self._make_request(endpoint=endpoint, req_type=req_type, json=reply)
-
-        return content
-
     def modify_order(self, account_id: str, customer_order_id: str, order: dict) -> Dict:
         """
         Modifies an open order. The /iserver/accounts endpoint must first
@@ -1010,14 +932,3 @@ class IB(IBClient):
         content = self._make_request(endpoint=endpoint, req_type=req_type, json=order)
 
         return content
-
-
-if __name__ == "__main__":
-
-    ib = IB()
-
-    # grab the account data.
-    print("portfolio_accounts()")
-    account_data = ib.portfolio_accounts()
-    print(account_data)
-    print("--------------------------------------")

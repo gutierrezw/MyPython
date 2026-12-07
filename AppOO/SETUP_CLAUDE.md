@@ -196,7 +196,7 @@ En Claude Desktop:
 | `Class_Screener.py` | Screener de activos con score institucional (13F EDGAR) |
 | `Class_FondosInversion.py` | Análisis de fondos de inversión |
 | `Class_IA_modelos.py` | Modelos de IA para señales de trading |
-| `Class_ApiIBrks.py` / `Class_Ibrks.py` | Integración con Interactive Brokers |
+| `Class_ApiIBrks.py` | Integración con Interactive Brokers |
 | `Class_ApiBinnace.py` | Integración con Binance (crypto) |
 | `Modulos_Mysql.py` | Capa de acceso a MySQL (usar siempre este módulo) |
 | `Modulos_Comunes.py` | Utilidades compartidas entre módulos |

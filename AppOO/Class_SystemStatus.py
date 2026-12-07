@@ -1577,7 +1577,7 @@ class system_status(tk.Frame):
                 "FondosInversion": ["Class_FondosInversion"],
                 "Finance": ["Class_Finance"],
                 "IbFlex": ["Class_IbFlex"],
-                "IBroks_Client": ["Class_Ibrks", "Class_ApiIBrks"],
+                "IBroks_Client": ["Class_ApiIBrks"],
 
                 # Clases internas
                 "ClassChatbot": ["Chatbot processing"],
