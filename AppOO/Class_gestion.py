@@ -1997,21 +1997,13 @@ class GestionInversion(tk.Frame):
                     agente_ia["leverage_max"] = float(entry_leverage.get().strip() or "1.8")
                     agente_ia["deuda_max_pct"] = int(float(entry_deuda.get().strip() or "35"))
                     agente_ia["risk_real_max"] = float(entry_risk.get().strip() or "2.0")
-                    agente_ia["concentracion_sector_max"] = int(float(entry_conc_sector.get().strip() or "30"))
-                    agente_ia["concentracion_region_max"] = int(float(entry_conc_region.get().strip() or "40"))
                 except ValueError:
                     pass
                 BDsystem.update_sesion_parameters("Stock", params)
 
                 # Misión IA y Restricciones de cartera son un único plan para toda la cuenta —
                 # se replican a Crypto/BotCrypto, no quedan hardcodeadas a Stock
-                _restricciones_keys = (
-                    "leverage_max",
-                    "deuda_max_pct",
-                    "risk_real_max",
-                    "concentracion_sector_max",
-                    "concentracion_region_max",
-                )
+                _restricciones_keys = ("leverage_max", "deuda_max_pct", "risk_real_max")
                 self._sync_plan_restricciones(
                     plan_data=agente_ia["plan"],
                     restricciones_data={k: agente_ia[k] for k in _restricciones_keys if k in agente_ia},
@@ -2213,31 +2205,18 @@ class GestionInversion(tk.Frame):
             entry_risk.insert(0, str(ia_config.get("risk_real_max", 2.0)))
             entry_risk.grid(row=2, column=1, padx=5, pady=3, sticky=W)
 
-            tk.Label(rst, text="Concentración sector %:", **_rst_lbl).grid(
-                row=3, column=0, padx=(20, 5), pady=3, sticky="w"
-            )
-            entry_conc_sector = tk.Entry(rst, **_rst_ent)
-            entry_conc_sector.insert(0, str(ia_config.get("concentracion_sector_max", 30)))
-            entry_conc_sector.grid(row=3, column=1, padx=5, pady=3, sticky=W)
-            tk.Label(rst, text="Concentración región %:", **_rst_lbl).grid(
-                row=3, column=2, padx=(15, 5), pady=3, sticky="w"
-            )
-            entry_conc_region = tk.Entry(rst, **_rst_ent)
-            entry_conc_region.insert(0, str(ia_config.get("concentracion_region_max", 40)))
-            entry_conc_region.grid(row=3, column=3, padx=(5, 20), pady=3, sticky=W)
-
             ui_section_bar(
                 rst,
                 "Criterios de salida de emergencia  (doble-click para editar)",
                 bg=self.colors["session"]["danger"],
-                row=4,
+                row=3,
                 columnspan=4,
                 font=("Segoe UI", 8, "bold"),
                 pady=(8, 2),
             )
 
             _fn_criterios[0] = self._make_editable_list(
-                rst, 5, criterios_items, [("ditem", "Criterio", 645)], col_span=4
+                rst, 4, criterios_items, [("ditem", "Criterio", 645)], col_span=4
             )
 
             # botones al fondo — centrados, fondo igual al resto de la ventana
