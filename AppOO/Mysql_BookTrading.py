@@ -239,18 +239,19 @@ class BookTrading(PlanInversion):  # -------------------------------------------
                 hasta_mes = hasta.month
                 hasta_año = hasta.year
 
+                # la posicion y los movimientos del mes van en filas separadas. Antes una suma externa
+                # juntaba la posicion con el movimiento del mes de la misma fechahora: una venta mayor
+                # que lo que quedaba daba <= 0 y a los 10 dias el simbolo salia con posicion viva
+                # (SWK, PBR y ABEV en Stock, BACKLOG 114)
                 qrq = f"""
-                        SELECT X.cuenta, X.simbolo,  X.fechahora, sum(cantidad) as cantidad
-                        FROM
-                        (SELECT a.* from (SELECT cuenta, simbolo,  max(fechahora) fechahora, sum(cantidad) cantidad
-                                        FROM bdinv.booktrading  WHERE cuenta = '{account}' and date(fechahora) <= '{f_hasta}'
-                                        GROUP by cuenta, simbolo) as a
-                        UNION
-                        SELECT a.* from (SELECT cuenta, simbolo,  fechahora, sum(cantidad) cantidad
-                                        FROM bdinv.booktrading  WHERE cuenta = '{account}' and date(fechahora) <= '{f_hasta}'
-                                                                  and month(fechahora) = {hasta_mes} and year(fechahora) = {hasta_año}
-                                        GROUP by cuenta, simbolo, fechahora) as a) as X
-                        GROUP by X.cuenta, X.simbolo, X.fechahora
+                        SELECT cuenta, simbolo, max(fechahora) fechahora, sum(cantidad) cantidad
+                        FROM bdinv.booktrading  WHERE cuenta = '{account}' and date(fechahora) <= '{f_hasta}'
+                        GROUP by cuenta, simbolo
+                        UNION ALL
+                        SELECT cuenta, simbolo, fechahora, sum(cantidad) cantidad
+                        FROM bdinv.booktrading  WHERE cuenta = '{account}' and date(fechahora) <= '{f_hasta}'
+                                                  and month(fechahora) = {hasta_mes} and year(fechahora) = {hasta_año}
+                        GROUP by cuenta, simbolo, fechahora
                         ORDER by simbolo, fechahora ASC;
                       """
                 cursor.execute(qrq)

@@ -448,10 +448,13 @@ Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
 - **El gráfico de performance es espejo de `performa_inversion`**, nunca un recálculo desde `diaria_performance`.
   `performa_asset` lee `select_performa_inversion(account, vehiculo)` y arma `value + dividends + gyp_dia`. El índice
   sale de `p_referencia`, sin descarga de Yahoo.
-- **Abierto:** el valor de un símbolo en cuarentena queda congelado mientras la cuarentena se renueve. La suma del
-  filtro de `diaria_app` está en el BACKLOG 114.
+- **`Agente_PerformaValidator` valida cada vehículo con su cuenta** (`get_sesion_by_vehiculo`). Hasta el 2026-12-07
+  la pasada Crypto usaba la cuenta de Stock y la diaria de Crypto no se validaba (BACKLOG 108).
+- **Abierto:** el valor de un símbolo en cuarentena queda congelado mientras la cuarentena se renueve. La performa
+  escrita con un día incompleto no la corrige nada: BACKLOG 115.
 - **Cerrado el 2026-12-07:** un símbolo en cuarentena el día de una venta ya no pierde su `gprealizadas`, porque
-  `carry_forward` suma la ganancia y la comisión de los movimientos de cada fecha.
+  `carry_forward` suma la ganancia y la comisión de los movimientos de cada fecha. Y la consulta de `diaria_app` ya
+  no suma la posición con el movimiento del mes, que sacaba a un símbolo vivo (BACKLOG 114).
 
 ---
 

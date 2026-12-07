@@ -338,8 +338,10 @@ class AgentManager:
             )
             for veh in ["Stock", "Crypto"]:
                 extreme_threshold = 100.0 if veh == "Crypto" else 2.0
+                # cada vehiculo valida su cuenta: con la de Stock la pasada Crypto repetia la validacion
+                # de Stock y la diaria de Crypto no se validaba nunca (BACKLOG 108 y 115)
                 result = self.Performa.validate_performa(
-                    account=self.account,
+                    account=BDsystem.get_sesion_by_vehiculo(veh).get("idcuenta"),
                     vehiculo=veh,
                     extreme_threshold=extreme_threshold
                 )
