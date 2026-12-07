@@ -8,7 +8,6 @@
       <sourceFolder url="file://$MODULE_DIR$/AppOO" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/AppTest" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/CryptoSignal" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/App_Oliday" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/AppStock" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/.venv" />
       <excludeFolder url="file://$MODULE_DIR$/AppOO/.venv" />

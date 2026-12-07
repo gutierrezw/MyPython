@@ -68,6 +68,6 @@ Iconos/
 .mcp.json
 .claude/settings.json
 .claude/settings.local.json
-# Credenciales OAuth Google (AppOliday) - nunca trackear
-AppOliday/credentials.json
-AppOliday/token.json
+# Claves de API de Binance - nunca trackear
+AppCrypto/config.ini
+AppTest/config.ini

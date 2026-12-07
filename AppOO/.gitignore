@@ -39,9 +39,6 @@ node_modules/
 # Claude Code
 .claude/worktrees/
 
-# otros proyectos
-AppOliday/
-
 # OS
 .DS_Store
 Thumbs.db

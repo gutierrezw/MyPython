@@ -22,9 +22,9 @@ def main():
 
     app = TestApp()
 
-    # app.connect("127.0.0.1", 4001, <cuenta_ib>)
+    # app.connect("127.0.0.1", 4001, 1)
 
-    app.connect("127.0.0.1", 7497, <cuenta_ib>)
+    app.connect("127.0.0.1", 7497, 1)
 
     xcontract = Contract()
     xcontract.symbol = "GILD"
