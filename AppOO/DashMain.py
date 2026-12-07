@@ -915,7 +915,7 @@ class DatosVehivulo(TickerInfo, MyOrders):
                                     values.update({"divisa": "USD"})
                                     values.update({"cuenta": rows["fiat"] + "-0001"})
                                     values.update({"fechahora": date})
-                                    values.update({"idtrans": rows["advNo"]})
+                                    values.update({"idtrans": str(rows["orderNumber"])})
                                     values.update({"cantidad": float(rows["takerAmount"])})
                                     values.update({"preciotrans": float(rows["unitPrice"])})
                                     values.update({"preciocierre": float(rows["unitPrice"])})

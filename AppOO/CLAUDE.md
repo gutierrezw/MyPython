@@ -399,6 +399,9 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   por `activa`.
 - **`ib_flex_trades.exec_id`:** lo único que cruza contra `booktrading.idtrans`, desde el 2024-04-02. IB llama
   `exists_bt_trade_by_idtrans` sin `symbol`; Binance, con `symbol`, porque numera por par.
+- **`booktrading.idtrans` en ARS/VES (P2P):** el `orderNumber` de la orden desde el 2026-12-06, y con eso entran al
+  guard por `idtrans` de `insert_booktrading`. Antes era el `advNo` del anuncio, que se repite entre compras
+  distintas: un `idtrans` repetido en una fila vieja de ARS/VES no es un duplicado.
 - **`diaria_performance.Dividends`:** devengo en fecha ex. Contra el extracto de IB se compara con el mes desplazado.
 - **`trazaplan.costobase`:** columna muerta. El costo base del paso es `tinversion`.
 

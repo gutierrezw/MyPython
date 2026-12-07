@@ -699,14 +699,16 @@ class BookTrading(PlanInversion):  # -------------------------------------------
             # (ids 970 y 984). Con el hash repetido en BD, el camino que las inserto no lo valido o no
             # paso por aca -sin determinar-. Y donde si pasa, el hash es inestable: incluye fechahora,
             # cantidad y preciotrans, asi que el mismo trade reenviado con la hora corrida genera otro
-            # hash -174 de 188 trades de Binance el 10-10-. El idtrans si identifica la ejecucion, pero
-            # solo donde el broker lo garantiza unico: ARS y VES reusan el numero de 20 digitos del banco
-            # -15 y 1 grupos repetidos con fecha, cantidad y precio distintos- y ahi el chequeo descartaria
-            # movimientos reales. Va con symbol porque el tradeId de Binance se numera por par: los
-            # correlativos 1..21 de las cargas manuales viejas se repiten entre ADA, DOT, VET y ZIL. Se
-            # loguea porque llegar aca significa que el hash no lo reconocio: el trade cambio de fecha,
-            # cantidad o precio, o el hash de la fila vieja nunca se valido.
-            if categoria in ("Stock", "ETF", "Crypto"):
+            # hash -174 de 188 trades de Binance el 10-10-. El idtrans si identifica la ejecucion. En ARS y
+            # VES (P2P) es el orderNumber de la orden desde el 2026-12-06; antes era el advNo del anuncio,
+            # que se repite entre compras distintas al mismo comerciante -15 y 1 grupos-, y por eso quedaban
+            # fuera del chequeo. Asi entro la id 5346: la orden de la 5329 releida con la hora corrida una
+            # hora. Las filas viejas conservan el advNo y no chocan con un orderNumber. Va con symbol porque
+            # el tradeId de Binance se numera por par: los correlativos 1..21 de las cargas manuales viejas
+            # se repiten entre ADA, DOT, VET y ZIL. Se loguea porque llegar aca significa que el hash no lo
+            # reconocio: el trade cambio de fecha, cantidad o precio, o el hash de la fila vieja nunca se
+            # valido.
+            if categoria in ("Stock", "ETF", "Crypto", "ARS", "VES"):
                 if self.exists_bt_trade_by_idtrans(account, idtrans, symbol=symbol):
                     self.logger.warning(
                         f"[insert_booktrading] DUPLICADO por idtrans — {symbol}: idtrans={idtrans} "
