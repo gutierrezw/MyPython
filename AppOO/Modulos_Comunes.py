@@ -108,7 +108,7 @@ def performa_asset(account=None, vehiculo=None, tipo=None, asset=None):
                 datos["++ Portafolio"] = datos["CumPort"]
 
         # Stock / Crypto: TWR sobre performa_inversion -- la serie persistida es la fuente del
-        # grafico. Se habia cambiado a recalcular desde diaria_performance (9986292, 2026-03-08,
+        # grafico. Se habia cambiado a recalcular desde diaria_performance (cb3dea4, 2026-03-08,
         # sin motivo declarado): con eso el grafico mostraba dias que la tabla no tenia y una
         # tabla congelada dejaba de verse. El indice tambien sale de la tabla (p_referencia), asi
         # que el grafico ya no depende de una descarga de Yahoo para dibujarse
