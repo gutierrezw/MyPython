@@ -14,6 +14,9 @@ from Modulos_python import datetime, date, pd, timedelta, os, csv, traceback, lo
 _logger = logging.getLogger("ClassMyOrders")
 _log_diaria_performa = logging.getLogger("DiariaPerforma")
 
+# ventana en que proceso_update_performance compara la performa guardada con la diaria (BACKLOG 115)
+_DIAS_REVISION_PERFORMA = 30
+
 
 # construye e inserta diaria para los assets del vehiculo
 def diaria_book_performance(account=None, vehiculo=None, proces=None):
@@ -895,6 +898,25 @@ def calcular_tir(account=None, vehiculo=None):
         return None
 
 
+# primer día reciente en que la performa guardada no coincide con la diaria: se escribió con un día incompleto y la
+# diaria se completó después (BACKLOG 115). Por construcción costo_base es la suma de la diaria de esa fecha. Solo
+# mira los últimos _DIAS_REVISION_PERFORMA días: las diferencias más viejas no se reconstruyen
+def _primer_dia_desalineado(Performa, account, vehiculo, df_performa):
+    guardada, ix = Performa.select_performa_inversion(account=account, vehiculo=vehiculo)
+    if not guardada:
+        return None
+    desde = datetime.now().date() - timedelta(days=_DIAS_REVISION_PERFORMA)
+    calculada = {(d.date() if hasattr(d, "date") else d): float(c) for d, c in df_performa["costo_base"].items()}
+    for fila in guardada:
+        fecha = fila[ix.index("fechaclose")]
+        if fecha < desde or fecha not in calculada:
+            continue
+        guardado = float(fila[ix.index("costo_base")] or 0)
+        if abs(guardado - calculada[fecha]) > 0.01 * max(abs(calculada[fecha]), 1.0):
+            return fecha
+    return None
+
+
 # orquesta la construcción del performance a partir de la diaria
 def proceso_update_performance(account=None, vehiculo=None):
     try:
@@ -923,6 +945,20 @@ def proceso_update_performance(account=None, vehiculo=None):
                 return
 
             symbol, rtn_index, cum_index, index_ref = vehiculo_parm(vehiculo=vehiculo)
+
+            # la performa vieja se borra y el loop la reescribe desde ese día. Sin el índice de referencia no se
+            # borra: el loop saltaría todas las fechas. Sin borrado no se retrocede: performa_inversion no tiene
+            # clave única por fecha y el insert duplicaría
+            if hasta is not None and rtn_index in df_performa.columns:
+                desalineado = _primer_dia_desalineado(Performa, account, vehiculo, df_performa)
+                if desalineado:
+                    borradas = Performa.purgar_desde(account, vehiculo, desalineado, diaria=False)["performa"]
+                    if borradas:
+                        hasta = desalineado - timedelta(days=1)
+                    _log_diaria_performa.warning(
+                        f"proceso_update_performance({vehiculo}): costo_base de la performa distinto de la diaria "
+                        f"desde {desalineado}; {borradas} fila(s) borradas para reescribir"
+                    )
 
             saltadas = []
             for date, rows in df_performa.iterrows():

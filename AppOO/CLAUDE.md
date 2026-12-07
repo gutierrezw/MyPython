@@ -450,8 +450,13 @@ Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
   sale de `p_referencia`, sin descarga de Yahoo.
 - **`Agente_PerformaValidator` valida cada vehículo con su cuenta** (`get_sesion_by_vehiculo`). Hasta el 2026-12-07
   la pasada Crypto usaba la cuenta de Stock y la diaria de Crypto no se validaba (BACKLOG 108).
-- **Abierto:** el valor de un símbolo en cuarentena queda congelado mientras la cuarentena se renueve. La performa
-  escrita con un día incompleto no la corrige nada: BACKLOG 115.
+- **La performa de los últimos 30 días se corrige sola si la diaria cambia.** `proceso_update_performance`, en cada
+  ciclo y en todos los vehículos, compara el `costo_base` guardado con la suma de la diaria del mismo día, que por
+  construcción son iguales (tolerancia 1%). Desde el primer día distinto borra la performa
+  (`purgar_desde(..., diaria=False)`) y la reescribe en la misma pasada. No borra sin el índice de referencia, y sin
+  borrado no retrocede: `performa_inversion` no tiene clave única por fecha. Las diferencias de más de 30 días no se
+  reconstruyen, por decisión del usuario (BACKLOG 115).
+- **Abierto:** el valor de un símbolo en cuarentena queda congelado mientras la cuarentena se renueve.
 - **Cerrado el 2026-12-07:** un símbolo en cuarentena el día de una venta ya no pierde su `gprealizadas`, porque
   `carry_forward` suma la ganancia y la comisión de los movimientos de cada fecha. Y la consulta de `diaria_app` ya
   no suma la posición con el movimiento del mes, que sacaba a un símbolo vivo (BACKLOG 114).
@@ -525,7 +530,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `load_target_prices`, `api_vehiculo_iteractive`, columna Objetivo | `20-Proyecto/ref-precio-objetivo.md` + sección "Precio objetivo" en este archivo |
 | `update_symbol_en_positions`, `procesa_stock`, `dividendo_yfinance`, `ib_offline_sync`, el dGyP y el dividendo del panel | `inversion.dgyp` en "Columnas con semántica propia" + `20-Proyecto/ref-bd-columnas.md` § `inversion.dgyp` |
 | `sync_objetivo_cartera`, `Agente_ObjetivoCrypto`, `otros_activos.objetivo` | `20-Proyecto/ref-precio-objetivo.md` § Crypto + sección "Precio objetivo" en este archivo |
-| `detalle_book`, `carry_forward`, `diaria_app`, `validate_performa`, la cuarentena de la diaria | `20-Proyecto/ref-diaria-performa.md` + sección "Diaria y gráfico de performance" en este archivo |
+| `detalle_book`, `carry_forward`, `diaria_app`, `validate_performa`, `proceso_update_performance`, la cuarentena de la diaria | `20-Proyecto/ref-diaria-performa.md` + sección "Diaria y gráfico de performance" en este archivo |
 | `performa_asset`, `select_performa_inversion`, el gráfico de performance | `20-Proyecto/ref-diaria-performa.md` § "Gráfico de performance" + sección "Diaria y gráfico de performance" en este archivo |
 | `FinanceScreen`, `Class_Finance`, tablas `fin_*` | `20-Proyecto/spec-finanzas.md` (§0: objetivos, etapas, regla de KPIs, mapa de categorías) |
 | `Class_AsesorIA`, `Chatbot` (vistas, `_enviar`) | `20-Proyecto/design-agente-ia.md` § "Asistente de Inversión (Chat)" |

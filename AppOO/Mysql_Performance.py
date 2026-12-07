@@ -270,16 +270,18 @@ class IPerformance(BDsystem):  # -----------------------------------------------
             conn.commit()
             cursor.close()
 
-    def purgar_desde(self, account, vehiculo, desde):
+    def purgar_desde(self, account, vehiculo, desde, diaria=True):
         """Elimina registros de diaria_performance y performa_inversion a partir de una fecha.
 
         Uso: reparación de datos corruptos — permite que schedule_diario reconstruya
-        ambas tablas desde 'desde' en el próximo ciclo.
+        ambas tablas desde 'desde' en el próximo ciclo. Con diaria=False borra solo la performa:
+        la usa proceso_update_performance cuando la diaria ya está bien y la performa quedó vieja.
 
         Args:
             account:  id de cuenta (ej: '<cuenta_ib>')
             vehiculo: tipo de inversión (ej: 'Stock', 'Crypto')
             desde:    date o str 'YYYY-MM-DD' — fecha de inicio de la purga (inclusive)
+            diaria:   False deja la diaria intacta y borra solo la performa
 
         Returns:
             dict con claves 'diaria' y 'performa' indicando filas eliminadas en cada tabla.
@@ -287,11 +289,13 @@ class IPerformance(BDsystem):  # -----------------------------------------------
         conn = self._conectar(tabla="purgar_desde")
         try:
             cursor = conn.cursor()
-            cursor.execute(
-                "DELETE FROM diaria_performance WHERE account = %s AND Date >= %s",
-                (account, str(desde)),
-            )
-            n_diaria = cursor.rowcount
+            n_diaria = 0
+            if diaria:
+                cursor.execute(
+                    "DELETE FROM diaria_performance WHERE account = %s AND Date >= %s",
+                    (account, str(desde)),
+                )
+                n_diaria = cursor.rowcount
             cursor.execute(
                 "DELETE FROM performa_inversion WHERE idcuenta = %s AND vehiculo = %s AND fechaclose >= %s",
                 (account, vehiculo, str(desde)),
