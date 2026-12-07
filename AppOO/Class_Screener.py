@@ -137,6 +137,9 @@ _RANGOS_MARKET_CAP = {
     "Nano": (-math.inf, 50e6),
 }
 
+# Columna Cart: una ex-cartera marcada para no recomprar (market.reingreso = 'N') se ve distinta de las demás 'N'
+_CART_NO_REINGRESO = "✗"
+
 
 def rotacion_tag(categoria, volume, market_cap, float_shares, shares_outstanding):
     """Banda de rotacion del volumen. Unico dueno de los umbrales: los consumen el Screener y la
@@ -959,8 +962,9 @@ class Screener(tk.Frame):
             _ownership: ("inst_ownership_pct",),
         }
         formato = {campo: fmt for fmt, campos in por_formato.items() for campo in campos}
-        # columnas que no son un campo de market: se calculan con la fila entera
+        # columnas que se calculan con la fila entera: no son un campo de market o leen más de uno
         derivadas = {
+            "encartera": lambda: _CART_NO_REINGRESO if _g("reingreso") == "N" else _texto(_g("encartera")),
             "rotacion": lambda: _rotacion(keys),
             "_50d_vs_price": lambda: _sma_pct(_g("lastPrice"), _g("fiftyDayAverage")),
             "_200d_vs_price": lambda: _sma_pct(_g("lastPrice"), _g("twoHundredDayAverage")),
@@ -1081,6 +1085,10 @@ class Screener(tk.Frame):
         nueva[self.ix.index("reingreso")] = "N" if motivo else None
         nueva[self.ix.index("reingreso_motivo")] = motivo[:120] if motivo else None
         self.market[pos] = tuple(nueva)
+        tree = self.ctree_widget.tree_fixed
+        iid = next((i for i in tree.get_children() if tree.set(i, "symbol") == sym), None)
+        if iid:
+            tree.set(iid, "encartera", _CART_NO_REINGRESO if motivo else fila[self.ix.index("encartera")])
         estado = f"marcada para no recomprar: {motivo}" if motivo else "puede volver a comprarse"
         messagebox.showinfo("No recomprar", f"{sym} {estado}", parent=self.root)
 

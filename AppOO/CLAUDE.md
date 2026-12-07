@@ -332,7 +332,8 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   vuelve a NULL en cada ciclo de Stock (`baja_excartera_sin_operaciones`, con alerta). `buscar_ticker` sin coincidencia devuelve la última fila: quien lo llama mira `found`.
 - **`reingreso = 'N'`:** ex-cartera que no queremos de vuelta; `select_candidatos_ia` no la propone. La pone una
   persona con `set_reingreso` (menú de Symbol del Screener), solo sobre `encartera = 'N'`, y recomprar la borra. Al
-  quitarla, `reingreso_motivo` vuelve a NULL y `reingreso_update` queda sellada.
+  quitarla, `reingreso_motivo` vuelve a NULL y `reingreso_update` queda sellada. En la columna Cart del Screener se
+  ve `✗` en vez de `N`.
 - **`inst_ownership_pct` / `inst_score`, un escritor por columna:** `sync_institutional` escribe el ownership de Yahoo
   (puede pasar de 1; la UI lo acota a 100%) y `sync_13f_scores` lo lee para su término del 40% y escribe solo el
   score, que no tiene techo. El ratio propio del 13F no se usa: el agregado duplica acciones. La frescura del
