@@ -430,9 +430,12 @@ Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
 
 - **Un símbolo sin precio del día aporta su fila igual.** El `costo_base` de `performa_inversion` es la suma de los
   símbolos con fila en `diaria_performance` ese día: el que falta se lleva su costo. Las dos salidas de
-  `detalle_book`, la cuarentena y la descarga vacía, registran el símbolo en `pendientes`, y `carry_forward()` le
-  escribe la fila con la cantidad y el costo del libro, el último `AdjClose` conocido y `gyp_dia` 0. Escribe solo
-  fechas posteriores a su última fila, y nada si todos los símbolos están en cuarentena.
+  `detalle_book`, la cuarentena y la descarga vacía, registran el símbolo en `pendientes` con todas sus filas del
+  libro. `carry_forward()` le escribe cada fecha con la cantidad y el costo de la fila vigente ese día, la ganancia
+  y la comisión de sus movimientos y el último `AdjClose` conocido. Pasado el último movimiento, sigue solo si queda
+  posición abierta. Escribe solo fechas posteriores a su última fila, y nada si todos los símbolos están en
+  cuarentena. Hasta el 2026-12-07 tomaba solo la última fila, y una reconstrucción copiaba hacia atrás la cantidad
+  y el costo del final (PBR, BACKLOG 116).
 - **El validador compara precio, no valor.** `validate_performa` divide por `cantidad`, y el chequeo de costo compara
   solo días en que la cantidad no cambió (`LAG(cantidad)`): una compra o una venta mueven de verdad el valor y el
   costo medio.
@@ -445,9 +448,10 @@ Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
 - **El gráfico de performance es espejo de `performa_inversion`**, nunca un recálculo desde `diaria_performance`.
   `performa_asset` lee `select_performa_inversion(account, vehiculo)` y arma `value + dividends + gyp_dia`. El índice
   sale de `p_referencia`, sin descarga de Yahoo.
-- **Abierto:** un símbolo en cuarentena el día de una venta pierde su `gprealizadas`, porque `carry_forward` escribe
-  `gyp_dia` 0, y su valor queda congelado mientras la cuarentena se renueve. La suma del filtro de `diaria_app` está
-  en el BACKLOG 114.
+- **Abierto:** el valor de un símbolo en cuarentena queda congelado mientras la cuarentena se renueve. La suma del
+  filtro de `diaria_app` está en el BACKLOG 114.
+- **Cerrado el 2026-12-07:** un símbolo en cuarentena el día de una venta ya no pierde su `gprealizadas`, porque
+  `carry_forward` suma la ganancia y la comisión de los movimientos de cada fecha.
 
 ---
 

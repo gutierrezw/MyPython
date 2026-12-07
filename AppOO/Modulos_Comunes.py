@@ -320,13 +320,6 @@ def detalle_book(account=None, vehiculo=None, book=None, ix=None, option="inicio
             write_csv(gyp, fee)
             eof_datos, row = next(idatos, (None, None))
 
-    def registra_pendiente(skey, s_read):
-        try:
-            if float(s_read[ix.index("stock")]) > 0:
-                pendientes.append((skey, s_read))
-        except Exception:
-            pass
-
     def carry_forward():
         nonlocal eof_datos, row, a_read
 
@@ -335,7 +328,7 @@ def detalle_book(account=None, vehiculo=None, book=None, ix=None, option="inicio
 
         escritas = 0
         Performa = IPerformance()
-        for skey, s_read in pendientes:
+        for skey, s_reads in pendientes:
             last, iy = Performa.select_diaria_performance(accion="last", account=account, symbol=skey)
             if not last:
                 continue
@@ -346,12 +339,25 @@ def detalle_book(account=None, vehiculo=None, book=None, ix=None, option="inicio
             if close_last is None or float(close_last) <= 0:
                 continue
 
-            factor = float(s_read[ix.index("factor_cambio")])
-            a_read = s_read
+            # cada fecha toma la fila del libro vigente ese dia, con la ganancia y la comision de sus
+            # movimientos, como acumula_igual_date. Con la ultima fila sola, una reconstruccion copiaba hacia
+            # atras la cantidad y el costo del final (PBR, BACKLOG 116). Pasado el ultimo movimiento sigue
+            # solo con posicion abierta, como completa_diaria
+            f_ultimo = s_reads[-1][ix.index("fechahora")].date()
             for fecha in sorted(f for f in fechas_escritas if f > f_last):
+                vigentes = [r for r in s_reads if r[ix.index("fechahora")].date() <= fecha]
+                if not vigentes:
+                    continue
+                a_read = vigentes[-1]
+                if fecha > f_ultimo and float(a_read[ix.index("stock")] or 0) <= 0:
+                    break
+
+                del_dia = [r for r in vigentes if r[ix.index("fechahora")].date() == fecha]
+                gyp = sum(float(r[ix.index("gprealizadas")] or 0) for r in del_dia)
+                fee = sum(float(r[ix.index("tarifacomision")] or 0) for r in del_dia)
                 eof_datos = pd.Timestamp(fecha)
-                row = {"Close": float(close_last) * factor, "Dividends": 0.0}
-                if write_csv(0.0, 0.0):
+                row = {"Close": float(close_last) * float(a_read[ix.index("factor_cambio")]), "Dividends": 0.0}
+                if write_csv(gyp, fee):
                     escritas += 1
 
         if escritas:
@@ -457,11 +463,11 @@ def detalle_book(account=None, vehiculo=None, book=None, ix=None, option="inicio
                 _quarantine = read_json_tmp("cache_health").get("quarantine", {})
                 _q_ts = _quarantine.get(bkey, 0)
                 if _q_ts and (time.time() - _q_ts) < 86400:
-                    last_read = read
+                    reads_sym = []
                     while eof_book is not None and read[ix.index("simbolo")] == bkey:
-                        last_read = read
+                        reads_sym.append(read)
                         eof_book, read = next(ebook, (None, None))
-                    registra_pendiente(bkey, last_read)
+                    pendientes.append((bkey, reads_sym))
                     continue
 
                 # ventana colapsada: el ultimo movimiento del simbolo cae en el dia a cerrar o
@@ -488,10 +494,11 @@ def detalle_book(account=None, vehiculo=None, book=None, ix=None, option="inicio
                     activo, datos = get_yfinance(ticket=yf_ticket, vehiculo="download", desde=f_desde, hasta=sym_hasta)
 
                 if datos is None or datos.empty:
-                    last_read = read
+                    reads_sym = []
                     while eof_book is not None and read[ix.index("simbolo")] == bkey:
-                        last_read = read
+                        reads_sym.append(read)
                         eof_book, read = next(ebook, (None, None))
+                    last_read = reads_sym[-1]
 
                     # sin datos y con posicion abierta: el carry_forward del final le escribe la
                     # fila con su ultimo precio conocido — Agente_PerformaValidator solo detecta el
@@ -507,7 +514,7 @@ def detalle_book(account=None, vehiculo=None, book=None, ix=None, option="inicio
 
                     # no delisted: el simbolo aporta su fila con el ultimo precio conocido
                     if sym_hasta == f_hasta:
-                        registra_pendiente(bkey, last_read)
+                        pendientes.append((bkey, reads_sym))
 
                     # delisted con fecha_deliste pero sin datos yfinance → registrar pérdida total
                     if sym_hasta != f_hasta:
