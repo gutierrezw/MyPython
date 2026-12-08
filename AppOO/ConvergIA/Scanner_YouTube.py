@@ -1,3 +1,6 @@
+from AppValuations.valoracion_radar import valoracion_historial
+from Class_DataFrame import get_yfinance
+from Class_Screener import _ETF_SYMBOLS, _ETF_TYPES
 from Modulos_python import feedparser, anthropic, logging, json, re, yf, time, os
 from Mysql_Market import MarketScreen
 from Modulos_Utilitarios import read_json_tmp, write_json_tmp, track_claude_usage
@@ -132,13 +135,31 @@ def _classify(videos: list, api_key: str) -> tuple:
 
 
 def _backfill_incomplete(market: MarketScreen, limit: int = 5) -> int:
-    """Completa campos nulos en candidatos existentes. Máx `limit` por ejecución para no saturar yfinance."""
+    """Completa campos nulos en candidatos existentes y les recalcula la valoración por dividendo cada semana. Máx
+    `limit` por ejecución para no saturar yfinance."""
     symbols = market.load_youtube_candidatos_incomplete(limit)
     updated = 0
     for sym in symbols:
         try:
-            info = yf.Ticker(sym).info
+            info, datos = get_yfinance(ticket=sym, vehiculo="Stock") or ({}, None)
+            tipo = (info.get("quoteType") or "").upper()
             price = info.get("currentPrice") or info.get("regularMarketPrice") or 0
+            # Yahoo omite dividendRate en quien no paga: con quoteType es un 0 medido; sin quoteType la descarga
+            # vino vacía y no decide nada
+            dividend_rate = float(info.get("dividendRate") or 0) if tipo else None
+            # Valoración por dividendo: el mismo armado del gráfico de dividendos y del Status del Screener, sin pares.
+            # Un fondo no se valúa, como en el Status (X). Sin quoteType la descarga vino vacía: se reintenta
+            val = None
+            if tipo in _ETF_TYPES or sym in _ETF_SYMBOLS:
+                val = {"desvio": None, "trampa": None}
+            elif tipo:
+                v = {}
+                if datos is not None and not datos.empty and "Dividends" in datos:
+                    _, v = valoracion_historial(info, datos)
+                val = {
+                    "desvio": v["desvio"] if v.get("metodo") == "dividendo" else None,
+                    "trampa": None if v.get("cobertura") is None else int(v["trampa"]),
+                }
             market.update_youtube_candidato_fields(
                 sym,
                 website=info.get("website") or None,
@@ -147,6 +168,8 @@ def _backfill_incomplete(market: MarketScreen, limit: int = 5) -> int:
                 company_name=info.get("shortName") or info.get("longName") or None,
                 country=info.get("country") or None,
                 last_price=float(price) if price else None,
+                dividend_rate=dividend_rate,
+                val=val,
             )
             updated += 1
         except Exception as e:
@@ -265,6 +288,7 @@ def scan_youtube(account: str, api_key: str = None) -> dict:
 
 
 def backfill_youtube_candidatos(limit: int = 5) -> int:
-    """Completa campos nulos en candidatos existentes. Sin RSS ni Claude. Máx `limit` por llamada."""
+    """Completa campos nulos en candidatos existentes y su valoración por dividendo. Sin RSS ni Claude. Máx `limit`
+    por llamada."""
     market = MarketScreen()
     return _backfill_incomplete(market, limit)

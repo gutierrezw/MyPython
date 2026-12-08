@@ -948,7 +948,11 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
                 "COALESCE(c.sector, m.sector) AS sector, "
                 "COALESCE(m.lastPrice, c.last_price) AS lastPrice, "
                 "COALESCE(m.website, c.website) AS website, "
-                "COALESCE(m.country, c.country) AS country "
+                "COALESCE(m.country, c.country) AS country, "
+                "COALESCE(m.dividendRate, c.dividend_rate) AS dividendRate, "
+                # mismo cálculo que el dividendYield de Yahoo: dividendRate y precio están en la moneda de cotización
+                "COALESCE(m.dividendYield, 100 * c.dividend_rate / NULLIF(c.last_price, 0)) AS dividendYield, "
+                "c.val_desvio, c.val_trampa "
                 "FROM youtube_candidatos c "
                 "LEFT JOIN market m ON m.symbol = c.symbol "
                 "WHERE c.status = %s "
@@ -966,7 +970,8 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
             conn.close()
 
     def load_youtube_candidatos_incomplete(self, limit: int = 5) -> list:
-        """Retorna símbolos pending con campos incompletos (website/sector/market_cap nulos)."""
+        """Retorna símbolos pending con campos incompletos (website/sector/market_cap/dividend_rate nulos) o con la
+        valoración por dividendo sin calcular o de más de 7 días."""
         conn = self._conectar(tabla="select.market")
         cursor = None
         try:
@@ -975,7 +980,8 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
                 "SELECT symbol FROM youtube_candidatos "
                 "WHERE status = 'pending' "
                 "AND (website IS NULL OR sector IS NULL OR market_cap IS NULL OR market_cap = 0 "
-                "     OR country IS NULL OR last_price IS NULL OR last_price = 0) "
+                "     OR country IS NULL OR last_price IS NULL OR last_price = 0 OR dividend_rate IS NULL "
+                "     OR val_update IS NULL OR val_update < NOW() - INTERVAL 7 DAY) "
                 "ORDER BY apariciones DESC LIMIT %s",
                 (limit,),
             )
@@ -997,8 +1003,11 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         company_name: str = None,
         country: str = None,
         last_price: float = None,
+        dividend_rate: float = None,
+        val: dict = None,
     ) -> None:
-        """Actualiza solo los campos proporcionados (no pisa valores existentes)."""
+        """Actualiza solo los campos proporcionados (no pisa valores existentes). La valoración `val` (`desvio`,
+        `trampa`) sí se pisa: es la de la última descarga."""
         parts = []
         params = []
         if website is not None:
@@ -1019,6 +1028,13 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         if last_price is not None and last_price > 0:
             parts.append("last_price = COALESCE(NULLIF(last_price, 0), %s)")
             params.append(last_price)
+        if dividend_rate is not None:
+            # 0 es "no paga" medido: se guarda, a diferencia de market_cap y last_price
+            parts.append("dividend_rate = COALESCE(dividend_rate, %s)")
+            params.append(dividend_rate)
+        if val is not None:
+            parts.append("val_desvio = %s, val_trampa = %s, val_update = NOW()")
+            params.extend([val["desvio"], val["trampa"]])
         if not parts:
             return
         params.append(symbol)

@@ -131,6 +131,16 @@ def valoracion(row, pares=None):
     return res
 
 
+def literal_dividendo(desvio, trampa):
+    """Literal de la valoración por dividendo, con la banda del voto: ▲ infravalorado, ▼ sobrevalorado, = dentro de
+    la banda, ⚠ dividendo no cubierto, más el desvío en %. Sin desvío (no paga o traza corta) queda vacío, salvo la ⚠.
+    Va sin palabras: lo muestran el título del gráfico de dividendos y la ventana Candidatos YouTube."""
+    if desvio is None:
+        return "⚠" if trampa else ""
+    simbolo = "⚠" if trampa else ("▲" if desvio > BANDA_VAL else ("▼" if desvio < -BANDA_VAL else "="))
+    return f"{simbolo} {desvio:+.0%}"
+
+
 def serie_rendimiento_anual(m_datos, precio):
     """Serie anual del rendimiento por dividendo: es lo que se guarda en `market.trazaDividends`.
 

@@ -1,4 +1,4 @@
-from AppValuations.valoracion_radar import COLUMNAS_EJES
+from AppValuations.valoracion_radar import COLUMNAS_EJES, literal_dividendo
 from Mysql_Inversion import PlanInversion
 from Mysql_Market import MarketScreen
 from Mysql_Performance import IPerformance
@@ -2166,16 +2166,20 @@ def chart_rendimiento_dividendos(fg=None, datos=None, dlabl=None, cchart=None, a
         p_zonas.append(mpatches.Patch(color=cchart["plot5"], label=dlabl["symbol"], alpha=0.4))
 
         fg.legend(handles=p_zonas, loc=dlabl["legend"], fontsize=6)
-        fg.suptitle(
-            "Precio vs Rendimiento Dividendo ",
-            fontsize="medium",
-            color=cchart["titulo"],
-        )
         activo = asset["ticket"] + ": " + asset["name"]
 
         # la última fila es el año en curso: su rendimiento es el de 12 meses que compara la valoración
         forward = datos["Rendimiento"].iloc[-1]
         v = asset.get("valoracion") or {}
+
+        # sin palabras: en el popup chico (430 px) no entran
+        desvio = v.get("desvio") if v.get("metodo") == "dividendo" else None
+        literal = literal_dividendo(desvio, v.get("trampa"))
+        fg.suptitle(
+            "Precio vs Rendimiento Dividendo" + (f"  ·  {literal}" if literal else ""),
+            fontsize="medium",
+            color=cchart["titulo"],
+        )
         d_index = datos.index
 
         describe = datos.describe()

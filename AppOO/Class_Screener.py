@@ -52,6 +52,7 @@ from AppValuations.valoracion_radar import (
     COLUMNAS_EJES,
     UMBRAL_CAMBIO_EJE,
     MIN_PARES,
+    literal_dividendo,
 )
 from Modulos_python import (
     tk,
@@ -1302,7 +1303,7 @@ class Screener(tk.Frame):
         win.update_idletasks()
         sw = win.winfo_screenwidth()
         sh = win.winfo_screenheight()
-        w, h = 1460, 520
+        w, h = 1660, 520
         win.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
 
         _COLS = (
@@ -1312,6 +1313,9 @@ class Screener(tk.Frame):
             "Veces",
             "Conf",
             "Precio",
+            "Div $",
+            "Div %",
+            "Val Div",
             "Mkt Cap",
             "Sector",
             "Canales",
@@ -1319,7 +1323,8 @@ class Screener(tk.Frame):
             "En Market",
             "Cartera",
         )
-        _WIDTHS = (70, 150, 55, 75, 50, 70, 70, 130, 150, 85, 70, 55)
+        _WIDTHS = (70, 150, 55, 75, 50, 70, 65, 65, 70, 70, 130, 150, 85, 70, 55)
+        _I_PAIS, _I_SECTOR, _I_CANALES = _COLS.index("País"), _COLS.index("Sector"), _COLS.index("Canales")
 
         _sort_state = {}
         _all_rows = []
@@ -1349,13 +1354,20 @@ class Screener(tk.Frame):
         def _sort_col(col):
             asc = not _sort_state.get(col, False)
             _sort_state[col] = asc
-            _NUMERIC = {"Veces", "Conf", "Precio", "Mkt Cap"}
+            _NUMERIC = {"Veces", "Conf", "Precio", "Div $", "Div %", "Mkt Cap"}
 
             def _key(iid):
                 val = tree.set(iid, col)
+                if col == "Val Div":
+                    # ordena por el desvío ("▲ +23%"); la ⚠ sola y el vacío quedan al final
+                    try:
+                        return float(val.split()[-1].replace("%", ""))
+                    except (ValueError, IndexError):
+                        return float("-inf")
                 if col in _NUMERIC:
                     try:
-                        return float(val.replace("$", "").replace("B", "e9").replace("M", "e6").replace(",", ""))
+                        val = val.replace("$", "").replace("%", "").replace(",", "")
+                        return float(val.replace("B", "e9").replace("M", "e6"))
                     except ValueError:
                         return -1
                 return val.lower()
@@ -1432,11 +1444,11 @@ class Screener(tk.Frame):
                 tree.delete(iid)
             shown = 0
             for vals, tag in _all_rows:
-                if sel_pais and vals[2] not in sel_pais:
+                if sel_pais and vals[_I_PAIS] not in sel_pais:
                     continue
-                if sel_sector and vals[7] not in sel_sector:
+                if sel_sector and vals[_I_SECTOR] not in sel_sector:
                     continue
-                if sel_canal and not any(c.strip() in sel_canal for c in (vals[8] or "").split(",")):
+                if sel_canal and not any(c.strip() in sel_canal for c in (vals[_I_CANALES] or "").split(",")):
                     continue
                 tree.insert("", tk.END, iid=vals[0], values=vals, tags=(tag,) if tag else ())
                 shown += 1
@@ -1456,6 +1468,12 @@ class Screener(tk.Frame):
                 tag = "en_cartera" if en_cartera else ("en_market" if en_market else "")
                 price = r.get("lastPrice")
                 price_str = f"{price:,.2f}" if price else ""
+                # mismo formato que Div $ y Div % del Screener; vacío es sin dato, 0 es "no paga" medido
+                div_rate, div_yield = r.get("dividendRate"), r.get("dividendYield")
+                div_rate_str = f"{div_rate:.2f}" if div_rate is not None else ""
+                div_yield_str = f"{float(div_yield):.1f}%" if div_yield is not None else ""
+                # el mismo literal del título del gráfico de dividendos
+                val_div_str = literal_dividendo(r.get("val_desvio"), r.get("val_trampa"))
                 if r.get("website"):
                     _websites[r["symbol"]] = r["website"]
                 pais_val = r.get("country") or ""
@@ -1478,6 +1496,9 @@ class Screener(tk.Frame):
                             r["apariciones"],
                             f"{r['confidence']:.2f}",
                             price_str,
+                            div_rate_str,
+                            div_yield_str,
+                            val_div_str,
                             mc_str,
                             sector_val,
                             canales_val,
