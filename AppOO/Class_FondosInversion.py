@@ -620,27 +620,6 @@ class ArsFondosInversion(tk.Frame):
             print("update_FCI_en_positions(): {}".format(e))
             traceback.print_exc()
 
-    def sync_extracto_browser(self) -> list:
-        from Class_BrowserFCI import BrowserFCI  # import diferido — evita ciclo con Modulos_Mysql
-
-        browser = BrowserFCI()
-
-        last, _ = self.RepositorioOportunidades.select_booktrading(
-            accion="last", account=self.account_bbva, idivisa="ARS"
-        )
-        desde = last[0]["fechahora"].date() if last else date.today() - timedelta(days=90)
-
-        procesados = []
-        if browser.download_bbva(desde=desde, destino=self.path, prefijo=self.aliasExcel["BBVA"]):
-            self.load_positions_FCI()
-            procesados.append("BBVA")
-
-        if browser.download_santander(desde=desde, destino=self.path, prefijo=self.aliasExcel["SANT"]):
-            self.load_positions_FCI()
-            procesados.append("SANT")
-
-        return procesados
-
     # carga en booktrading operaciones de FCI
     def load_positions_FCI(self):
         def insert_values_in_booktrading(trader):

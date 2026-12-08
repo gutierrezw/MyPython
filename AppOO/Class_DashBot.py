@@ -636,35 +636,6 @@ class ClassAgenteIA:
         except Exception as e:
             self.logger.error(f"Agente_InterpreteSentimiento(): {e}")
 
-    @wait_rate(86400, persist=True)
-    def Agente_ExtractoBBVA(self):
-        try:
-            from Class_BrowserFCI import BrowserFCI  # import diferido — evita ciclo con Modulos_Mysql
-
-            path = os.environ.get("APPOO_TMP") or os.path.join(os.getcwd(), "tmp")
-            hoy = datetime.now().strftime("%Y%m%d")
-
-            # Guardia: si los archivos de hoy ya existen no abre el browser
-            bbva_existe = any(
-                f.startswith(f"BBVA_Comprobante_{hoy}") for f in os.listdir(path) if os.path.isfile(os.path.join(path, f))
-            )
-            sant_existe = any(
-                f.startswith(f"movimientos-de-superfondos-{datetime.now().strftime('%Y-%m-%d')}") for f in os.listdir(path) if os.path.isfile(os.path.join(path, f))
-            )
-            if bbva_existe and sant_existe:
-                self.logger.warning("Agente_ExtractoBBVA: archivos de hoy ya existen, omitiendo")
-                return
-
-            browser = BrowserFCI()
-            descargados = []
-            if not bbva_existe and browser.download_bbva(desde=None, destino=path, prefijo="BBVA_Comprobante_"):
-                descargados.append("BBVA")
-            if not sant_existe and browser.download_santander(desde=None, destino=path, prefijo="movimientos-de-superfondos-"):
-                descargados.append("SANT")
-            self.logger.warning(f"Agente_ExtractoBBVA: descargados={descargados}")
-        except Exception as e:
-            self.logger.error(f"Agente_ExtractoBBVA(): {e}")
-
     @wait_rate(86400, persist=True, desc="Re-entry — ex-cartera con Señal ≥3, ganancia y precio bajo el costo (24h)",
                nivel=2)
     def Agente_ReentryScanner(self):
@@ -3469,7 +3440,6 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
                     # y el turno espera en vez de consumirse avisando sin ese filtro
                     if DataHub.manager_buysell.get("sector"):
                         self.Agente_ReentryScanner()
-                    # self.Agente_ExtractoBBVA()  # DESACTIVADO — incompatible con Santander (UI diferente)
                     self.Agente_ClaudeIA()
                     self.Agente_SyncOrders()
                     self.Agente_OrderEodCleanup()
