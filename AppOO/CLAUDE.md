@@ -176,9 +176,8 @@ entran preferentes, fondos cerrados, OTC ni ETF. Lo aplican dos caminos con la m
   `fondo_cerrado`, que necesita el cik del padrón.
 - El conteo de cada corrida sale en la línea `CleanupMarket:` de `agentes.log`.
 
-**Punto de atención — `Agente_CleanupMarketNoScore` es otro agente y no se tocó.** Borra las filas sin
-`inst_score` ni `fh_count`, y probablemente es la causa de que 118 REIT maduros de NASDAQ no estén en `market`:
-BACKLOG 110.
+**`Agente_CleanupMarketNoScore` se borró el 2026-12-08 sin haber corrido nunca:** desde que nació (`edad5ed`,
+2026-08-02) no estaba en `register_threads()`. No es la causa de los 118 REIT que faltan en `market` (BACKLOG 110).
 
 ---
 

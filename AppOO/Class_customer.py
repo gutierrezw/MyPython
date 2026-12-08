@@ -89,7 +89,7 @@ from Class_Analisis import AnalisisFCI, AnalisisCrypto, AnalisisStock
 from AppValuations.rebalance_engine import RebalanceEngine
 from AppValuations.valoracion_radar import valoracion_historial
 from Class_ApiIBrks import IB
-from Class_ApiBinnace import BinanceClient, BinanceStreamClient, BinanceWSApiClient
+from Class_ApiBinnace import BinanceClient, BinanceStreamClient
 from Class_BrowserBridge import abrir_tradingview
 
 
@@ -239,7 +239,6 @@ class DataHub:
     # vehiculos con rama propia en build_trama_sell()
     gains_capture_vehiculos_trama = ("Stock", "Crypto")
     manager_events = {}
-    manager_after = {}
     manager_buysell = {}
     manager_sesion = {}
     clients = {}  # {vehiculo: client_instance} — IClient para Stock, BClient para Crypto
@@ -321,7 +320,6 @@ class DataHub:
     logger = {}
     orders = {}
     WStreams = None  # BinanceStreamClient activo — actualizado por schedule_WebsocketBinanceStream
-    WsClient = None  # BinanceWSApiClient activo — actualizado por schedule_WebsocketBinanceApiClient
     WsStock = None  # MyWebsocket activo para IB — actualizado por run_stock.websocket_stream
     ws_stock_connected = False  # True mientras websocket_loop() está corriendo
     ws_stock_iter = 0  # iteraStream actual (>2 = ha reconectado al menos una vez)
@@ -2599,7 +2597,6 @@ class TickerInfo(MyOrders):
         self.conid_inicio = {}
 
         self.WStreams = None
-        self.WsClient = None
 
         # comparte lista de procesos Datahub
         self.cchart = DataHub.cchart
@@ -3243,13 +3240,6 @@ class TickerInfo(MyOrders):
 
         return l_activos
 
-    def eod_cleanup_orders(self, ib_client, account: str) -> dict:
-        """Fin de día: sincroniza status desde IB y elimina órdenes que no sean Filled/Submitted/New."""
-        synced = self.RepositorioOportunidades.sync_orders_from_ib(ib_client, account)
-        deleted = self.RepositorioOportunidades.cleanup_order_trader_eod(account)
-        self.logger.warning(f"eod_cleanup_orders: synced={synced} deleted={deleted}")
-        return {"synced": synced, "deleted": deleted}
-
     # envía ordenes remotas desde DataHub QremoteOrder
     def schedule_order_remote(self):
         try:
@@ -3568,22 +3558,6 @@ class TickerInfo(MyOrders):
             self.logger.warning(f"schedule_WebsocketBinanceStream:: symbols({len(self.activos)}),{datetime.now()}")
 
         self.WStreams.websocket_loop(limit=limit, log=False)
-
-    # invoca allOrders websocket
-    def schedule_WebsocketBinanceApiClient(self, limit=90, log=True):
-        if self.WsClient:
-            self.WsClient.stop()
-
-        self.WsClient = DataHub.WsClient = BinanceWSApiClient(
-            env="PRODUCTION",
-            vehiculo="Crypto",
-            mensaje_callback=self.on_message_binance_websocket,
-        )
-        if log and (self.WsClient.counter == 1):
-            self.logger.warning(f"schedule_WebsocketBinanceApiClient:: symbols({len(self.activos)}),{datetime.now()}")
-
-        self.WsClient.my_allOrders(assets=self.activos, limit=10, sleep=1)
-        self.WsClient.counter = 1
 
     # =========================================================================================
     # Bloque para manejar Sell y Bull de activos
@@ -4239,11 +4213,6 @@ class WidgetVehiculo(TickerInfo):
             return treeviews
         except Exception as e:
             print("[create_treeviews()]: {}".format(e))
-
-    # Sincronizar el scroll vertical entre los dos Treeviews
-    def on_sync_vertical_scroll(self, *args):
-        for tree in self.m_tree:
-            tree.yview(*args)
 
     def on_treeview_select(self, event):
         try:
@@ -7217,10 +7186,6 @@ class MyWebsocket:
             subscribe_to_idsymbol()
             subscribe_get_order()
 
-        def force_close(ws):
-            # self.ws.close()
-            pass
-
         def on_close(ws, close_status_code, close_msg):
             # el loop de reconexion crea una instancia nueva: sin esto los threads se acumulan
             self._hb_stop.set()
@@ -7285,29 +7250,6 @@ class MyWebsocket:
 
             except Exception as e:
                 logging.getLogger("IBroks_Client").error("[subscribe_stock()]: {}".format(e))
-
-        def update_subscribe(new_idsymbol):
-            try:
-                with self.lock:
-                    unsubscribe_params = [f"{crypto.lower()}@miniTicker" for crypto in self.idsymbol]
-                    self.ws.send(
-                        json.dumps(
-                            {
-                                "method": "UNSUBSCRIBE",
-                                "params": unsubscribe_params,
-                                "id": 2,
-                            }
-                        )
-                    )
-                    logging.getLogger("IBroks_Client").warning("Unsubscribed from idsymbol: {}".format(self.idsymbol))
-                    self.idsymbol = new_idsymbol
-                    self.subscribe_to_idsymbol()
-
-            except Exception as e:
-                logging.getLogger("IBroks_Client").error(
-                    "[MyWebsocket.update_subscribe_{}()]: {}".format(self.vehiculo, e)
-                )
-                time.sleep(5)
 
         self.ws = websocket.WebSocketApp(
             url=self.url,
@@ -8069,11 +8011,6 @@ class ProgressBar(tk.Frame):
         b = min(255, b + amount)
 
         return f"#{r:02x}{g:02x}{b:02x}"
-
-    @staticmethod
-    def _clamp(value, min_value, max_value):
-        """Limita un valor entre un mínimo y un máximo"""
-        return max(min_value, min(value, max_value))
 
     @staticmethod
     def _format_amount(amount):

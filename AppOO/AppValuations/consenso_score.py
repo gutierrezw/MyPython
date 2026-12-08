@@ -99,21 +99,6 @@ STABLECOINS_CRIPTO = ("USDC", "FDUSD", "BUSD", "TUSD", "DAI", "USDP")
 # ---------------------------------------------------------------------------
 
 
-def build_net_percentiles(fh_cartera: dict) -> tuple:
-    """Calcula percentiles p33 y p67 del flujo neto (buy_ratio - sell_ratio)
-    sobre los activos de cartera con datos 13F.
-    Retorna (p33, p67) para clasificar cada activo relativamente al universo."""
-    nets = sorted(
-        (v.get("fh_buy_ratio") or 0.0) - (v.get("fh_sell_ratio") or 0.0)
-        for v in fh_cartera.values()
-        if v.get("fh_count")
-    )
-    if len(nets) < 3:
-        return 0.2, 0.5
-    n = len(nets)
-    return nets[n // 3], nets[(2 * n) // 3]
-
-
 def voto_net_relativo(buy_r: float, sell_r: float, p33: float, p67: float, fh_count=None) -> int | None:
     """Voto Net: ranking relativo del flujo neto institucional 13F.
     Top 33% de cartera → +1 | Medio → 0 | Bottom 33% → -1.
@@ -273,14 +258,3 @@ def voto_flujo(new_entrants: int, full_exits: int, fh_count: int, p33: float, p6
     return -1
 
 
-def senal_institucional(inst_score: float, fh_buy_ratio: float, fh_count: int) -> str:
-    """Señal institucional compuesta (Inst Señal en popup).
-    Resume inst_score (blend yfinance+13F) + flujo neto + cobertura."""
-    score = inst_score or 0.0
-    buy_r = fh_buy_ratio or 0.0
-    count = fh_count or 0
-    if score >= INST_SCORE_ACOMPANAR and buy_r >= BUY_RATIO_ACOMPANAR and count >= FH_COUNT_ACOMPANAR:
-        return "ACOMPAÑAR"
-    if score >= INST_SCORE_MANTENER or count >= FH_COUNT_MANTENER:
-        return "MANTENER"
-    return "REVISAR"

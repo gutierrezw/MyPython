@@ -721,22 +721,6 @@ class GestionInversion(tk.Frame):
         except Exception as error:
             print("update_first_row_extract(): {}".format(error))
 
-    def lista_extractos(self):
-        """
-        Método legacy para compatibilidad.
-        Ahora el comportamiento circular se maneja mediante el combobox.
-        """
-        try:
-            # elimina items
-            for item in self.extract.get_children():
-                self.extract.delete(item)
-
-            # incrementa indice de llamado a la lista
-            self.indice += 1
-            self.widgets_extractos()
-        except Exception as e:
-            print("lista_extractos(): {}".format(e))
-
     def on_select_extracto(self, event=None):
         """
         Maneja la selección de extracto desde el combobox.

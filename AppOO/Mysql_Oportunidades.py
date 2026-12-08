@@ -55,30 +55,6 @@ class RepositorioOportunidadesBuySell(OrderTrader, BookTrading):  # ------------
             columns = [column[0] for column in cursor.description]
             return cursor.fetchall(), columns
 
-    # consulta oportunidades por symbol
-    def obtener_por_symbol(self, symbol):
-        sql = "SELECT * FROM oportunidadesbuysell WHERE symbol = %s"
-        with self._conectar(tabla="oportunidadesbuysell") as conn:
-            cursor = conn.cursor(dictionary=True)
-            cursor.execute(sql, (symbol,))
-            return cursor.fetchall()
-
-    # Elimina oportunidades por hash_id
-    def eliminar_por_hash(self, hash_id):
-        sql = "DELETE FROM oportunidadesbuysell WHERE hash_id = %s"
-        with self._conectar(tabla="oportunidadesbuysell") as conn:
-            cursor = conn.cursor()
-            cursor.execute(sql, (hash_id,))
-            conn.commit()
-
-    # Elimina por inciio de sesión, tipo y subtipo
-    def eliminar_por_estado(self, estado, tipo, subtipo):
-        sql = "DELETE FROM oportunidadesbuysell WHERE estado = %s AND tipo = %s AND subtipo = %s"
-        with self._conectar(tabla="oportunidadesbuysell") as conn:
-            cursor = conn.cursor()
-            cursor.execute(sql, (estado, tipo, subtipo))
-            conn.commit()
-
     @staticmethod
     def generar_hash_id(account, symbol, option, fecha=None, tipo=None, subtipo=None, recomendado=None):
         try:
@@ -435,17 +411,6 @@ class RepositorioOportunidadesBuySell(OrderTrader, BookTrading):  # ------------
         except (Exception, EncodingWarning, connect.Error) as error:
             print(f"[Mysql:: RepositorioOportunidadesBuySell.actualizar_oportunidad_buy(): {error}]")
 
-    # establec enlace entre oportunidad y buySell
-    def registrar_venta(self, recom_id, precio_venta, ganancia_real, comentario=""):
-        sql = """
-            INSERT INTO accionoportunidades (recom_id, precio_venta, ganancia_real, comentario)
-            VALUES (%s, %s, %s, %s)
-        """
-        with self._conectar(tabla="accionoportunidades") as conn:
-            cursor = conn.cursor()
-            cursor.execute(sql, (recom_id, precio_venta, ganancia_real, comentario))
-            conn.commit()
-
     def obtener_id_por_hash(self, hash_id):
         sql = """SELECT O.*, conid, mrkprice FROM oportunidadesbuysell as O, inversion 
                   WHERE hash_id = %s AND useraccount = account  AND tipoinv = vehiculo AND ticket = symbol;"""
@@ -485,30 +450,3 @@ class RepositorioOportunidadesBuySell(OrderTrader, BookTrading):  # ------------
         except (Exception, EncodingWarning, connect.Error) as error:
             print(f"[Mysql:: RepositorioOportunidadesBuySell.marcar_oportunidad(): {error}]")
 
-    def obtener_no_enviadas(self, limite=15):
-        try:
-            sql = """
-                SELECT id, hash_id, symbol, opcion, origen, json_detalle
-                FROM oportunidadesbuysell
-                WHERE enviada = FALSE AND estado = 'pendiente'
-                ORDER BY timestamp
-                LIMIT %s
-            """
-            with self._conectar(tabla="accionoportunidades") as conn:
-                cursor = conn.cursor()
-                cursor.execute(sql, (limite,))
-                ix = [columna[0] for columna in cursor.description]
-
-                return cursor.fetchall(), ix
-        except (Exception, EncodingWarning, connect.Error) as error:
-            print(f"[Mysql:: RepositorioOportunidadesBuySell.obtener_no_enviadas(): {error}]")
-
-    def marcar_como_enviada(self, hash_id):
-        try:
-            sql = "UPDATE oportunidadesbuysell SET enviada = TRUE WHERE hash_id = %s"
-            with self._conectar(tabla="accionoportunidades") as conn:
-                cursor = conn.cursor()
-                cursor.execute(sql, (hash_id,))
-                conn.commit()
-        except (Exception, EncodingWarning, connect.Error) as error:
-            print(f"[Mysql:: RepositorioOportunidadesBuySell.marcar_como_enviada(): {error}]")

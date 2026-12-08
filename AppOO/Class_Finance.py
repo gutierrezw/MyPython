@@ -3279,16 +3279,6 @@ class SantanderAr:
             return "pesos"
         return "dolares"
 
-    def _classify_debito(self, w: dict) -> str:
-        x = w["x0"]
-        if x < 60:
-            return "fecha"
-        if x < 144:
-            return "comprobante"
-        if x < 480:
-            return "descripcion"
-        return "importe"
-
     def _extract_all(self) -> dict[str, list[dict]]:
         result: dict[str, list[dict]] = {k: [] for k in self.ACCOUNT_REF_MAP}
         self._balances = {k: [None, None] for k in self.ACCOUNT_REF_MAP}
@@ -3512,36 +3502,6 @@ class SantanderAr:
                 "currency": currency,
                 "installment_current": inst_cur,
                 "installment_total": inst_tot,
-            }
-        )
-        return fecha_str
-
-    def _process_debito_line(self, line: list[dict], rows: list[dict], expense: bool, last_fecha_str: str = "") -> str:
-        cols = {k: [] for k in ("fecha", "comprobante", "descripcion", "importe")}
-        for w in line:
-            cols[self._classify_debito(w)].append(w["text"])
-        fecha_str = " ".join(cols["fecha"]).strip()
-        if not _is_date(self.RE_DATE_DDMMYY, fecha_str):
-            fecha_str = last_fecha_str
-        if not fecha_str:
-            return last_fecha_str
-        desc = " ".join(cols["descripcion"]).strip()
-        if not desc:
-            return fecha_str
-        amount = self._parse_signed_tokens(cols["importe"])
-        if amount is None:
-            return fecha_str
-        rows.append(
-            {
-                "fecha_str": fecha_str,
-                "date": self._parse_date(fecha_str),
-                "comprobante": " ".join(cols["comprobante"]).strip() or None,
-                "concepto": desc,
-                "amount": abs(amount),
-                "type": "expense" if expense else "income",
-                "currency": "ARS",
-                "installment_current": None,
-                "installment_total": None,
             }
         )
         return fecha_str

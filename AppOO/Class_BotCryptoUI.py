@@ -208,22 +208,6 @@ class TradingBotSpot:
 
         return "HOLD", conditions
 
-    def on_order_update(self, execution_report: dict) -> None:
-        """
-        Actualización REAL de orden desde WebSocket.
-        """
-        self._update_state_on_fill(execution_report)
-        self._persist_state()
-
-    def restore_state(self) -> None:
-        """
-        Reconstruye estado desde storage al iniciar.
-        """
-        if self.state_repo:
-            saved = self.state_repo.load_state(self.symbol)
-            if saved:
-                self.state.update(saved)
-
     def get_public_state(self) -> dict:
         """
         Estado resumido para UI / logs.
@@ -426,56 +410,9 @@ class TradingBotSpot:
         sl_pct = self.risk_cfg.get("stop_loss_pct", 0.02)
         return risk_amount / (price * sl_pct)
 
-    def _calc_stop_loss(self, price: float) -> float:
-        return price * (1 - self.risk_cfg["stop_loss_pct"])
-
     # =========================
     # ESTADO (PRIVADO)
     # =========================
-    def _update_state_on_fill(self, msg: dict) -> None:
-        status = msg["X"]
-        side = msg["S"]
-        filled_qty = float(msg["l"])
-        price = float(msg["L"])
-
-        if status not in ("PARTIALLY_FILLED", "FILLED"):
-            return
-
-        if side == "BUY":
-            self.state["position"] = "LONG"
-            self.state["entry_price"] = price
-            self.state["position_qty"] += filled_qty
-            self.state["remaining_qty"] += filled_qty
-            self.state["stop_loss"] = self._calc_stop_loss(price)
-            atr = self._calc_atr14()
-            mult = self.risk_cfg.get("tp1_atr_mult", 1.5)
-            if atr > 0:
-                self.state["tp1_target"] = round(price + (atr * mult), 8)
-            else:
-                self.state["tp1_target"] = round(price * (1 + self.risk_cfg.get("tp1_pct", 0.015)), 8)
-
-        elif side == "SELL":
-            self.state["remaining_qty"] -= filled_qty
-
-            if self.state["remaining_qty"] <= 0:
-                self._reset_position_state()
-
-    def _reset_position_state(self):
-        self.state = {
-            "position": "NONE",
-            "entry_price": None,
-            "position_qty": 0.0,
-            "remaining_qty": 0.0,
-            "stop_loss": None,
-            "tp1_target": None,
-            "tp1_done": False,
-            "tp2_done": False,
-            "trailing_active": False,
-            "trail_high": None,
-            "trailing_stop": None,
-            "sl_order_id": None,
-        }
-
     def _persist_state(self):
         if self.state_repo:
             self.state_repo.save_state(self.symbol, self.state)
@@ -747,66 +684,6 @@ class OrderManager:
         Registra una orden enviada por REST.
         """
         self.orders[order_id] = {"symbol": symbol, "intent": intent}
-
-    # =========================
-    # WEBSOCKET HANDLER
-    # =========================
-    def on_execution_report(self, msg: dict):
-        """
-        Entrada única desde WebSocket user data stream.
-        """
-        if msg.get("e") != "executionReport":
-            return
-
-        order_id = msg["i"]
-        symbol = msg["s"]
-        status = msg["X"]
-
-        # Sincroniza estado en order_trade DB
-        if self.repositorio and self.account:
-            try:
-                from datetime import datetime
-
-                timestamp = datetime.fromtimestamp(msg["T"] / 1000.0)
-                values = {"status": status, "stampSubmit": timestamp}
-                self.repositorio.update_order_trader(
-                    account=self.account,
-                    values=values,
-                    symbol=symbol,
-                    orderid=str(order_id),
-                )
-            except Exception as e:
-                print(f"[OrderManager.on_execution_report() DB sync]: {e}")
-
-        # Orden no registrada (re-sync o manual)
-        if order_id not in self.orders:
-            self._handle_unknown_order(msg)
-            return
-
-        intent = self.orders[order_id]["intent"]
-        bot = self.bots.get(symbol)
-
-        if not bot:
-            return
-
-        # Enriquecemos el mensaje con intent
-        msg["intent"] = intent
-
-        # Notificamos al bot
-        bot.on_order_update(msg)
-
-        # Limpieza si terminó
-        if status in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
-            self.orders.pop(order_id, None)
-
-    # =========================
-    # MANEJO DE ERRORES
-    # =========================
-    def _handle_unknown_order(self, msg: dict):
-        """
-        Orden no registrada (ej: restart).
-        """
-        pass
 
 
 # =============================================================================
@@ -4175,31 +4052,6 @@ class BotCryptoUI:
         _draw_chart(win, fig, canvas, bot)
         _timer_id[0] = win.after(5000, _auto_refresh, win, fig, canvas, bot)
         win.protocol("WM_DELETE_WINDOW", lambda: _on_close(win))
-
-    def _reset_bot_state(self, bot, symbol):
-        """Resetea el estado del bot a NONE después de cerrar posición manualmente."""
-        bot.state["position"] = "NONE"
-        bot.state["entry_price"] = None
-        bot.state["position_qty"] = 0.0
-        bot.state["remaining_qty"] = 0.0
-        bot.state["stop_loss"] = None
-        bot.state["tp1_done"] = False
-        bot.state["tp2_done"] = False
-        bot.state["trailing_active"] = False
-        bot.state["trail_high"] = None
-        bot.state["trailing_stop"] = None
-        bot.state["sl_order_id"] = None
-        bot.state["last_trade_time"] = datetime.now().isoformat()
-        self.state_repo.delete_state(symbol)
-        self.logger.warning(f"✅ {symbol}: Estado reseteado a NONE (cierre manual)")
-
-        # Actualizar widget en main thread
-        def _upd():
-            w = self.widgets.get(symbol)
-            if w:
-                w.update_state(bot.get_public_state(), bot.get_indicators(), {})
-
-        self.parent.after(0, _upd)
 
     def _on_delete_symbol(self, symbol):
         """Detiene bot y quita widget. El símbolo permanece en otros_activos (dominio de rotación)."""

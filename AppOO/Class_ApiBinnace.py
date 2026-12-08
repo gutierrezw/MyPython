@@ -5,7 +5,6 @@ Clases:
 - BinanceSpot:         Cliente REST Spot (extiende binance.spot.Spot)
 - BinanceClient:       Wrapper principal (resuelve sesión + keys + environment)
 - BinanceStreamClient: WebSocket para streams de mercado (ticker, klines)
-- BinanceWSApiClient:  WebSocket para API autenticada (orders, account)
 
 Uso:
     from Class_vehiculo import BinanceClient, BinanceStreamClient
@@ -21,7 +20,6 @@ Uso:
 # binance SDK
 from binance.spot import Spot
 from binance.api import ClientError
-from binance.websocket.spot.websocket_api import SpotWebsocketAPIClient
 from binance.websocket.spot.websocket_stream import SpotWebsocketStreamClient
 
 from Modulos_python import (
@@ -598,17 +596,6 @@ class BinanceSpot(Spot):
             kwargs["fiat"] = fiat
         return self.c2c_trade_history(**kwargs)
 
-    def get_simple_earn_account(self):
-        url_path = f"{self._base_url}/sapi/v1/simple-earn/account"
-        xparams = {"timestamp": binance_time.timestamp_ms(self._base_url)}
-        try:
-            params = self.signature_spot_message(REQUEST=xparams)
-            headers = {"X-MBX-APIKEY": self.api_key}
-            response = requests.get(url_path, params=params, headers=headers)
-            return response.json() if response else None
-        except (ClientError, requests.exceptions.RequestException) as e:
-            self.logger.error(f"get_simple_earn_account(): {e}")
-
     @handle_binance_exceptions
     def Myget_flexible_product_position(self, current=1, size=100, recvWindow=5000):
         return self.get_flexible_product_position(current=current, size=size, recvWindow=recvWindow)
@@ -620,11 +607,6 @@ class BinanceSpot(Spot):
     @handle_binance_exceptions
     def get_redeem_flexible_product(self, productId: str, amount: float, recvWindow=10000):
         return self.redeem_flexible_product(productId=productId, amount=amount, recvWindow=recvWindow)
-
-    @handle_binance_exceptions
-    def Myget_flexible_redemption_record(self, current=1, size=100):
-        return self.get_flexible_redemption_record(current=current, size=size)
-
 
 # =============================================================================
 # WRAPPER PRINCIPAL: BinanceClient
@@ -677,25 +659,8 @@ class BinanceClient:
         self.logger.info(f"BinanceClient: vehiculo={vehiculo}, env={self.env}, base_url={self.urls['base_url']}")
 
     # =========================
-    # FIRMA DE MENSAJES (WS)
+    # FIRMA DE REQUESTS (REST)
     # =========================
-    def signature_message(self, tipo="b64", REQUEST=None):
-
-        def ed25519(a_key, p_key, p_params=None):
-            p_params["timestamp"] = binance_time.timestamp_ms(self.urls["base_url"])
-            p_params["apiKey"] = a_key
-            payload = "&".join([f"{param}={value}" for param, value in sorted(p_params.items())])
-            signature = b64encode(p_key.sign(payload.encode("utf-8")))
-            p_params["signature"] = signature.decode("utf-8")
-            return p_params
-
-        try:
-            private_key = serialization.load_pem_private_key(data=self.private_key, password=None)
-            if tipo == "b64":
-                return ed25519(self.API_KEY, private_key, p_params=REQUEST)
-        except Exception as e:
-            self.logger.error(f"signature_message(): {e}")
-
     def _sign_rest(self, params: dict) -> dict:
         """Firma para endpoints REST SAPI/API — solo timestamp+signature en query, apiKey en header."""
         private_key = serialization.load_pem_private_key(data=self.private_key, password=None)
@@ -891,7 +856,7 @@ class BinanceClient:
 class _SocketDaemon:
     """
     Marca el hilo del socket como daemon para no bloquear la salida de la app. Va primero en las bases de
-    BinanceStreamClient y BinanceWSApiClient: la librería llama a _initialize_socket antes de start().
+    BinanceStreamClient: la librería llama a _initialize_socket antes de start().
     """
 
     def _initialize_socket(self, *args, **kwargs):
@@ -988,152 +953,3 @@ class BinanceStreamClient(_SocketDaemon, SpotWebsocketStreamClient):
         except (ssl.SSLEOFError, Exception) as e:
             self.logger.error(f"websocket_loop(): {e}")
             raise
-
-
-# =============================================================================
-# WEBSOCKET API: BinanceWSApiClient
-# =============================================================================
-class BinanceWSApiClient(_SocketDaemon, SpotWebsocketAPIClient):
-    """
-    WebSocket para API autenticada (orders, account status).
-    Resuelve URL desde BINANCE_ENV.
-
-    Uso:
-        ws = BinanceWSApiClient(env="TESTNET", vehiculo="BotCrypto", mensaje_callback=on_msg)
-        ws.login()
-        ws.subscribe_execution_reports()
-    """
-
-    def __init__(self, env="PRODUCTION", vehiculo="Crypto", mensaje_callback=None):
-        # Atributos ANTES de super().__init__ (on_error puede dispararse durante conexión)
-        self.env = env
-        self.bclient = BinanceClient(env=env, vehiculo=vehiculo)
-        self.stop_threads = True
-        self.thread = None
-        self.counter = 0
-        self.logger = logging.getLogger("BinanceClient")
-
-        urls = BINANCE_ENV[env]
-        super().__init__(
-            stream_url=urls["ws_api"],
-            on_message=mensaje_callback,
-            on_error=self.on_error,
-            on_close=self.on_close,
-        )
-
-    @staticmethod
-    def on_close(reason):
-        pass
-
-    def on_error(self, code, error):
-        self.logger.error(f"BinanceWSApiClient error ({self.env}): {code} - {error}")
-
-    def reconnect(self):
-        try:
-            self.logger.info(f"BinanceWSApiClient reconectando ({self.env})...")
-            self.close_thread(sleep=5)
-        except Exception as e:
-            self.logger.error(f"BinanceWSApiClient reconnect error: {e}")
-
-    def close_thread(self, sleep=1):
-        if (self.thread is not None) and self.thread.is_alive():
-            time.sleep(sleep)
-            self.thread.join()
-
-    # =========================
-    # AUTENTICACIÓN
-    # =========================
-    def login(self):
-        auth = {"apiKey": self.bclient.API_KEY, "timestamp": binance_time.timestamp_ms(self.bclient.urls["base_url"])}
-        params = self.bclient.signature_message(REQUEST=auth)
-        auth_request = {
-            "id": "auth_request_bot",
-            "method": "session.logon",
-            "params": params,
-        }
-        self.send(auth_request)
-
-    def subscribe_execution_reports(self):
-        self.send(
-            {
-                "method": "subscribe",
-                "params": ["executionReport"],
-                "id": "execution_reports_bot",
-            }
-        )
-
-    def account_status(self):
-        account = {}
-        params = self.bclient.signature_message(REQUEST=account)
-        auth_account = {
-            "id": "accountStatus_bot",
-            "method": "account.status",
-            "params": params,
-        }
-        self.send(auth_account)
-        time.sleep(1)
-
-    # =========================
-    # ÓRDENES VÍA WEBSOCKET
-    # =========================
-    def my_Orders(self, symbol=None, idOrder=None):
-        auth = {}
-        params = self.bclient.signature_message(REQUEST=auth)
-        auth_order = {
-            "id": "Orders_bot",
-            "method": "order.status",
-            "params": {
-                "symbol": symbol,
-                "orderId": idOrder,
-                "apiKey": self.bclient.API_KEY,
-                "signature": params["signature"],
-                "timestamp": binance_time.timestamp_ms(self.bclient.urls["base_url"]),
-            },
-        }
-        self.send(auth_order)
-
-    def my_allOrders(self, assets=None, limit=1, dias=7, sleep=1):
-        one_day_ms = 24 * 60 * 60 * 1000
-        inicio = time.time()
-
-        while time.time() - inicio < limit:
-            ini_time = int(time.time() * 1000)
-            l_timestamp = [ini_time - i * one_day_ms for i in range(dias)]
-            l_timestamp.reverse()
-
-            lSymbols = [f"{activo.upper()}" for activo in assets] if assets else []
-
-            for i, start_time in enumerate(l_timestamp, 1):
-                end_time = start_time + one_day_ms
-
-                for symbol in lSymbols:
-                    order = {
-                        "symbol": symbol,
-                        "startTime": start_time,
-                        "endTime": end_time,
-                        "limit": limit,
-                    }
-                    params = self.bclient.signature_message(REQUEST=order)
-                    auth_order = {
-                        "id": "allOrders_bot",
-                        "method": "allOrders",
-                        "params": params,
-                    }
-                    self.send(auth_order)
-                    time.sleep(sleep)
-
-            time.sleep(2.5)
-
-    def my_traders(self, assets=None, limit=1):
-        for symbol in assets:
-            traders = {
-                "id": "traders_bot",
-                "method": "trades.historical",
-                "params": {
-                    "symbol": symbol.upper(),
-                    "apiKey": self.bclient.API_KEY,
-                    "fromId": 0,
-                    "limit": limit,
-                },
-            }
-            self.send(traders)

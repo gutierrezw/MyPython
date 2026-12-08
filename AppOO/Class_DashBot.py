@@ -3144,20 +3144,6 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
             print(f"readCSV_buy(): {e}")
             return vacio
 
-    # Aquí podrías iniciar/parar oportunidades chat---------------------------------------------------------------
-    def toggle_oportunidades(self):
-        try:
-            # activa y desactiva mensajería Telegram
-            if self.estadoOportunidades:
-                self.estadoOportunidades = False
-                print(f"Start: (toggle_oportunidades(Off))")
-
-            if not self.estadoOportunidades:
-                self.estadoOportunidades = True
-                print(f"Start: (toggle_oportunidades(On))")
-        except Exception as e:
-            print(f"toggle_oportunidades(): {e}")
-
     # esto sí lanza la coroutine correctamente
     @staticmethod
     def exec_modulo_async(modulo):

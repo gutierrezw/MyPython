@@ -1514,37 +1514,6 @@ class BookTrading(PlanInversion):  # -------------------------------------------
                 cursor.close()
             conn.close()
 
-    def get_ib_trades(self, account_id: str, date_from: str, date_to: str = None) -> list:
-        """
-        Retorna trades de ib_flex_trades para el período dado.
-        date_from / date_to : 'YYYY-MM-DD'
-        Retorna lista de dicts con las columnas de la tabla.
-        """
-        conn = cursor = None
-        try:
-            conn = self._conectar(tabla="select.ib_flex_trades")
-            cursor = conn.cursor()
-            sql = """SELECT transaction_id, symbol, currency, trade_datetime,
-                            trade_date, quantity, price, commission, buy_sell
-                       FROM ib_flex_trades
-                      WHERE account_id = %s AND trade_date >= %s"""
-            params = [account_id, date_from]
-            if date_to:
-                sql += " AND trade_date <= %s"
-                params.append(date_to)
-            sql += " ORDER BY trade_datetime"
-            cursor.execute(sql, params)
-            cols = [c[0] for c in cursor.description]
-            return [dict(zip(cols, row)) for row in cursor.fetchall()]
-        except (Exception, connect.Error) as e:
-            self.logger.error(f"get_ib_trades(): {e}")
-            return []
-        finally:
-            if cursor:
-                cursor.close()
-            if conn:
-                conn.close()
-
     def get_ib_trades_net(self, account_id: str, date_from: str, date_to: str = None) -> list:
         """
         Retorna neto de qty por symbol+currency en el período.

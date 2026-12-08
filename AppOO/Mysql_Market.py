@@ -477,25 +477,6 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         finally:
             conn.close()
 
-    def select_top_marketcap(self, account, top_n=200) -> list:
-        """Retorna lista de symbols ordenados por marketCap DESC, limitados a top_n.
-        Excluye categoriaActivo I/S/X/C y símbolos sin marketCap."""
-        conn = self._conectar(tabla="select.market")
-        cursor = conn.cursor()
-        try:
-            cursor.execute(
-                "SELECT symbol FROM market WHERE account = %s AND marketCap IS NOT NULL "
-                "AND categoriaActivo NOT IN ('I', 'S', 'X', 'C') ORDER BY marketCap DESC LIMIT %s",
-                (account, top_n),
-            )
-            return [row[0] for row in cursor.fetchall()]
-        except (Exception, connect.Error) as error:
-            print(f"[Mysql::select_top_marketcap()]: {error}")
-            return []
-        finally:
-            cursor.close()
-            conn.close()
-
     def select_screener_ex_cartera(self, account: str, limit: int = 150) -> list:
         """Retorna símbolos del screener fuera de cartera activa, candidatos para actualizar categoriaActivo.
 
@@ -597,28 +578,6 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         except (Exception, connect.Error) as error:
             _logger.error(f"[Mysql::load_latest_sentiment]: {error}")
             return {}
-        finally:
-            cursor.close()
-            conn.close()
-
-    def sentiment_already_run_today(self, account: str) -> bool:
-        """True si ya existe al menos una lectura de hoy para símbolos de cartera."""
-        conn = self._conectar(tabla="select.market")
-        cursor = conn.cursor()
-        try:
-            cursor.execute(
-                "SELECT COUNT(*) FROM market_sentiment ms "
-                "WHERE DATE(ms.fecha_hora) = CURDATE() "
-                "AND EXISTS ( "
-                "    SELECT 1 FROM market m "
-                "    WHERE m.symbol = ms.symbol AND m.account = %s AND m.encartera = 'Y' "
-                ")",
-                (account,),
-            )
-            return (cursor.fetchone()[0] or 0) > 0
-        except (Exception, connect.Error) as error:
-            _logger.error(f"[Mysql::sentiment_already_run_today]: {error}")
-            return False
         finally:
             cursor.close()
             conn.close()
@@ -1001,21 +960,6 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         except (Exception, connect.Error) as error:
             _logger.error(f"[Mysql::load_youtube_candidatos]: {error}")
             return []
-        finally:
-            if cursor:
-                cursor.close()
-            conn.close()
-
-    def set_youtube_candidato_status(self, symbol: str, status: str) -> None:
-        """Cambia status de un candidato: pending / approved / rejected."""
-        conn = self._conectar(tabla="update.market")
-        cursor = None
-        try:
-            cursor = conn.cursor()
-            cursor.execute("UPDATE youtube_candidatos SET status=%s WHERE symbol=%s", (status, symbol))
-            conn.commit()
-        except (Exception, connect.Error) as error:
-            _logger.error(f"[Mysql::set_youtube_candidato_status]: {error}")
         finally:
             if cursor:
                 cursor.close()

@@ -20,7 +20,7 @@ from Modulos_python import (
 )
 from valuation_xbrl_api import load_filing, build_ttm, analyze_dividend_history
 from valuation_ddm import DividendDiscountModel
-from valuation_alerts import generate_alerts, get_overall_risk_level, format_alerts_text
+from valuation_alerts import generate_alerts, get_overall_risk_level
 
 
 def is_reit(ttm: dict):
@@ -691,74 +691,6 @@ def run_valuation(file_list, ticker, price, company_name, company_type="domestic
         "dividend_analysis": analyze_divideds,
         "ddm_valuation": ddm_results,
     }
-
-
-def print_summary(result):
-    """
-    ✅ FUNCIÓN OPCIONAL - Imprime resumen legible
-    """
-    if "error" in result:
-        print(f"\n❌ Error: {result['error']}")
-        return
-
-    meta = result["metadata"]
-    market = result["market_data"]
-    per_share = result["per_share_metrics"]
-    ratios = result["valuation_ratios"]
-    reit = result["reit_metrics"]
-    ddm = result.get("ddm_valuation")
-
-    print("\n" + "=" * 70)
-    print(f"📊 ANÁLISIS DE VALORACIÓN - {meta['ticker']}")
-    print(f"📅 Fecha: {meta['analysis_date'][:10]}")
-    print("=" * 70)
-
-    print(f"\n💰 Precio Actual: ${market['current_price']:.2f}")
-    print(f"📈 Shares: {market['shares_outstanding']:,.0f}")
-
-    # ✅ Solo mostrar métricas REIT si es REIT
-    if reit.get("is_reit") and reit["ffo_per_share"]:
-        print("\n🏢 MÉTRICAS REIT:")
-        print(f"  FFO/share: ${reit['ffo_per_share']:.2f}")
-        if ratios["p_ffo_ratio"]:
-            print(f"  P/FFO: {ratios['p_ffo_ratio']:.2f}x")
-        if reit["affo_per_share"]:
-            print(f"  AFFO/share: ${reit['affo_per_share']:.2f}")
-
-    print("\n📉 FUNDAMENTALES:")
-    if per_share["eps"]:
-        print(f"  EPS: ${per_share['eps']:.2f}")
-    if per_share["dividend_per_share"]:
-        print(f"  Dividend/share: ${per_share['dividend_per_share']:.2f}")
-    if ratios["dividend_yield_percent"]:
-        print(f"  Dividend Yield: {ratios['dividend_yield_percent']:.2f}%")
-    if ratios["pe_ratio"]:
-        print(f"  P/E: {ratios['pe_ratio']:.2f}x")
-
-    if ddm:
-        print("\n💎 VALORACIÓN DDM:")
-        for key, data in ddm.items():
-            print(f"\n  {key.replace('_', ' ')}:")
-            print(f"    Valor Intrínseco: ${data['intrinsic_value']:.2f}")
-            print(f"    Margen: {data['margin_of_safety_percent']:+.1f}%")
-            print(f"    📌 {data['recommendation']}")
-
-    # ✅ NUEVO: Mostrar alertas
-    if "alerts" in result:
-        print(format_alerts_text(result["alerts"]))
-
-    # ✅ NUEVO: Mostrar evaluación de riesgo
-    if "risk_assessment" in result:
-        risk = result["risk_assessment"]
-        print("\n" + "=" * 70)
-        print("⚖️  EVALUACIÓN DE RIESGO")
-        print("=" * 70)
-        print(f"\n{risk['message']}")
-        print(f"  Alertas críticas: {risk['critical_count']}")
-        print(f"  Advertencias: {risk['warning_count']}")
-        print(f"  Puntos positivos: {risk['info_count']}")
-
-    print("\n" + "=" * 70)
 
 
 if __name__ == "__main__":

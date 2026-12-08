@@ -71,39 +71,6 @@ class DiariaCNV(BDsystem):  # --------------------------------------------------
             print("[Mysql:: last_insert_CNV(): {}]".format(error))
             return "0001-01-01"
 
-    def select_CNV_by_precio(self, precio, fecha=None):
-        """Busca en diaria_cnv el fondo cuyo valorActual/1000 sea más cercano a precio.
-        @param precio: valor cuota parte en ARS (ej: 613.34)
-        @param fecha: date — si None usa la fecha más reciente disponible
-        @return: (codCAFCI, found)"""
-        try:
-            conn = self._conectar(tabla="select.diaria_CNV.by_precio")
-            cursor = conn.cursor()
-            if fecha is not None:
-                cursor.execute(
-                    """SELECT codCAFCI, valorActual/1000 AS precio_cnv
-                       FROM diaria_cnv WHERE DATE(fecha) = %s
-                       ORDER BY ABS(valorActual/1000 - %s) LIMIT 1""",
-                    (fecha, precio),
-                )
-            else:
-                cursor.execute(
-                    """SELECT codCAFCI, valorActual/1000 AS precio_cnv
-                       FROM diaria_cnv WHERE fecha = (SELECT MAX(fecha) FROM diaria_cnv)
-                       ORDER BY ABS(valorActual/1000 - %s) LIMIT 1""",
-                    (precio,),
-                )
-            row = cursor.fetchone()
-            if row:
-                return row[0], True
-            return None, False
-        except (Exception, connect.Error) as error:
-            print(f"[Mysql:: select_CNV_by_precio(): {error}]")
-            return None, False
-        finally:
-            cursor.close()
-            conn.close()
-
     def get_fechas_incompletas(self, account=None, dias=3):
         """
         @param account: cuenta FCI dueña del universo de fondos a exigir (inversion.useraccount)

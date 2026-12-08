@@ -336,14 +336,6 @@ def is_none(s) -> bool:
     return rc
 
 
-def is_datetime(s):
-    try:
-        datetime.strptime(s, "%Y-%m-%d %H:%M:%S")
-        return True
-    except ValueError:
-        return False
-
-
 def is_numeric(s) -> bool:
     """Valida si es numerico  string"""
     try:
@@ -552,15 +544,6 @@ def display_red_green(campo=None, i=None) -> str:
         cbg = "Wr.TLabel" if campo < 0 else "Wg.TLabel"
 
     return cbg
-
-
-def display_azul(campo, i) -> str:
-    if campo < 0.10:
-        iibg = "Cb.TLabel" if i == 5 else ("Cb.TLabel" if i % 2 == 0 else "Cw.TLabel")
-    else:
-        iibg = "Sy.TLabel" if i == 5 else ("Sy.TLabel" if i % 2 == 0 else "Cw.TLabel")
-
-    return iibg
 
 
 def margin_risk_status(margen):
@@ -1172,11 +1155,6 @@ def mask_numero(numero, decimales=1, ancho=0, base=None):
         texto = f"{n:.{base}f}" if base is not None else str(numero)
 
     return "{:>{}s}".format(texto, ancho) if ancho else texto
-
-
-def spaces(s):
-    blancos = " " * s
-    return blancos
 
 
 # Crear una lista de fechas mensuales (al inicio de cada mes)

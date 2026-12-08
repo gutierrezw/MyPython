@@ -104,7 +104,6 @@ from Modulos_python import (
     timedelta,
     pd,
     plt,
-    animation,
     itemgetter,
     schedule,
     logging,
@@ -281,80 +280,6 @@ class DatosVehivulo(TickerInfo, MyOrders):
             except Exception as e:
                 print("procesa_stream_crypto(): {}".format(e))
 
-        # ubica y almacenar en lista de órdenes: trasladado a get_orders_binance()
-        def procesa_orders_crypto(x_message):
-            try:
-                if "result" in x_message:
-                    response, orders = x_message["result"], []
-                    if response:
-                        for i, order in enumerate(response):
-
-                            found, position = buscar_ticker(self.positions, order["symbol"])
-                            lista = {
-                                "account": self.account,
-                                "conid": position["conid"],
-                                "symbol": order["symbol"],
-                                "side": order["side"],
-                                "orderType": order["type"],
-                                "price": float(order["price"]),
-                                "quantity": float(order["origQty"]),
-                                "tif": order["timeInForce"],
-                                "status": order["status"],
-                                "id_order": order["orderId"],
-                                "id_enviar": None,
-                                "stampPlace": order["time"],
-                                "stampSubmit": order["workingTime"],
-                            }
-                            orders.append(lista)
-
-                        self.orders.update({"Crypto": orders})
-
-                # contabiliza cada iteración
-                self.WsClient.counter += 1
-                DataHub.update_self_procesos(
-                    proces="running",
-                    tarea="schedule_WebsocketBinanceApiClient(Crypto)",
-                    itera=self.WsClient.counter,
-                )
-            except Exception as e:
-                print("procesa_orders_crypto(): {}".format(e))
-
-        def procesa_execution_report_crypto(msg):
-            """Actualiza order_trade y self.orders cuando llega un executionReport de Binance."""
-            try:
-                order_id = str(msg["i"])
-                symbol = msg["s"]
-                status = msg["X"]
-                side = msg["S"]
-                qty = float(msg.get("q", 0))
-                cum_qty = float(msg.get("z", 0))
-                timestamp = datetime.fromtimestamp(msg["T"] / 1000.0)
-
-                values = {"status": status, "stampSubmit": timestamp}
-                self.RepositorioOportunidades.update_order_trader(
-                    account=self.account,
-                    values=values,
-                    symbol=symbol,
-                    orderid=order_id,
-                )
-
-                for orden in self.orders.get("Crypto", []):
-                    if str(orden.get("id_order")) == order_id:
-                        orden["status"] = status
-                        break
-
-                self.logger.warning(
-                    f"executionReport(Crypto): symbol={symbol} orderId={order_id} "
-                    f"status={status} side={side} qty={qty} cumFilled={cum_qty}"
-                )
-
-                # Z es el quote acumulado: los USDT que entraron por esta venta. FILLED es terminal,
-                # asi que dispara una sola vez aunque la orden se haya ejecutado en varios fills
-                if status == "FILLED" and side in ("SELL", "Sell"):
-                    self.repay_deuda_venta(symbol, float(msg.get("Z", 0)))
-            except Exception as e:
-                print(f"[procesa_execution_report_crypto()]: {e}")
-
         try:
             data = json.loads(message)
 
@@ -364,15 +289,6 @@ class DatosVehivulo(TickerInfo, MyOrders):
                     # Solo procesar como Crypto si el vehiculo es Crypto
                     if self.vehiculo == "Crypto":
                         procesa_stream_crypto(data)
-                elif data["e"] == "executionReport":
-                    # Solo procesar como Crypto si el vehiculo es Crypto
-                    if self.vehiculo == "Crypto":
-                        procesa_execution_report_crypto(data)
-
-            # captura otros eventos id Client: trasladado a get_orders_binance()
-            # elif 'id' in data.keys():
-            #         if data["id"] == "allOrders_5494febb":
-            #            procesa_orders_crypto(data)
         except json.JSONDecodeError or Exception as error:
             symbol = data.get("s", "?") if isinstance(data, dict) else "?"
             print(f"[procesa_stream_crypto() vehiculo={self.vehiculo} symbol={symbol}]: {type(error).__name__}: {error}")
@@ -720,33 +636,6 @@ class DatosVehivulo(TickerInfo, MyOrders):
         except Exception as e:
             print("[update_peso_position({})]: {}".format(self.vehiculo, e))
 
-    def update_self_positions(self, in_positions=None):
-        try:
-            ibook = enumerate(in_positions)
-            eof_ibook, i_position = next(ibook, (None, None))
-
-            sbook = enumerate(self.positions)
-            eof_sbook, position = next(sbook, (None, None))
-
-            # aparea positions y assets para construir positions actualizada
-            while (eof_ibook is not None) and (eof_sbook is not None):
-
-                if position["ticket"] == i_position["ticket"]:
-                    eof_ibook, i_position = next(ibook, (None, None))
-                    eof_sbook, position = next(sbook, (None, None))
-                else:
-                    if position["ticket"] > i_position["ticket"]:
-
-                        # inserta position
-                        self.positions.append(i_position)
-                        eof_ibook, i_position = next(ibook, (None, None))
-                    else:
-                        # elimina position
-                        self.positions.pop(eof_sbook)
-                        eof_sbook, position = next(sbook, (None, None))
-        except Exception as e:
-            print("[update_positions({})]: {}".format(self.vehiculo, e))
-
     def trader_api_vehiculo(self):
         # obtiene trader para las Cryptos
         def trader_binance():
@@ -862,35 +751,6 @@ class DatosVehivulo(TickerInfo, MyOrders):
             except Exception as error:
                 print("[trader_binance()]: {}".format(error))
 
-        # obtiene orders para las Cryptos
-        def get_orders_binance():
-            try:
-                response = self.BClient.Myget_open_orders()
-                if response:
-                    orders = []
-                    for i, order in enumerate(response):
-                        found, position = buscar_ticker(self.positions, order["symbol"])
-                        lista = {
-                            "account": self.account,
-                            "conid": position["conid"],
-                            "symbol": order["symbol"],
-                            "side": order["side"],
-                            "orderType": order["type"],
-                            "price": float(order["price"]),
-                            "quantity": float(order["origQty"]),
-                            "tif": order["timeInForce"],
-                            "status": order["status"],
-                            "id_order": order["orderId"],
-                            "id_enviar": None,
-                            "stampPlace": order["time"],
-                            "stampSubmit": order["workingTime"],
-                        }
-                        orders.append(lista)
-
-                    self.orders.update({"Crypto": orders})
-            except Exception as e:
-                print(f"get_orders_binance(): {e}")
-
         # cargas ultimas compras de USDT
         def trade_USDT_diario():
             # ARS: compra USDT con ARS (BUY). VES: vende USDT por bolívares (SELL).
@@ -968,145 +828,6 @@ class DatosVehivulo(TickerInfo, MyOrders):
                         get_trader_insert_fiat(trama=response, fiat=fiat, trade_type=trade_type)
             except Exception as e:
                 print(f"trade_USDT_diario(): {e}")
-
-        # obtiene orders para las Stock
-        def get_orders_iteractive():
-
-            def verifica_status(orden=None):
-
-                # busca orders para symbol contenido en parametro=order
-                symbol, iid_order, clientOrderId, now = (
-                    order["ticker"],
-                    "",
-                    order["orderId"],
-                    datetime.now(),
-                )
-                trader, ix = self.RepositorioOportunidades.select_order_trader(account=self.account, symbol=symbol)
-
-                if trader:
-                    for preOrder in trader:
-
-                        # cuando sea la Orden Cliente y este Inactive -- es cambiado el status
-                        iid_order = trader[ix.index("id_order")]
-
-                        if (
-                            preOrder[ix.index("clientOrderId")] == clientOrderId
-                            and preOrder[ix.index("status")] == "Inactive"
-                        ):
-
-                            stamp = order["lastExecutionTime_r"] / 1000
-                            values = {
-                                "status": trader["status"],
-                                "stampSubmit": datetime.fromtimestamp(stamp),
-                            }
-
-                            self.RepositorioOportunidades.update_order_trader(
-                                account=self.account,
-                                values=values,
-                                symbol=symbol,
-                                orderid=iid_order,
-                            )
-                            return True, iid_order, clientOrderId
-
-                        # para mostrar las orders del dia
-                        elif preOrder[ix.index("stampSubmit")].date() == now.date():
-
-                            return True, id_order, clientOrderId
-
-                # no se cumplió ninguna condición no es mostrada la orden
-                return False, id_order, clientOrderId
-
-            # asocia los confirm con las Órdenes almacenadas en la tabla
-            def ubica_confirm(orden=None, conid=None, orderid=None, account=None, vehiculo=None):
-                try:
-                    trader, ix = self.RepositorioOportunidades.select_order_trader(
-                        account=account, vehiculo=vehiculo, conid=conid
-                    )
-
-                    clientOrderId, iid_order = "", ""
-                    for keys in trader:
-
-                        # caso que NO está informada la clientOrderId (tabla order_trade)
-                        if (
-                            keys[ix.index("quantity")] == orden["totalSize"]
-                            and keys[ix.index("price")] == float(orden["price"])
-                            and keys[ix.index("side")] in orden["orderDesc"].upper()
-                            and orden["timeInForce"] == "CLOSE"
-                            and (is_null(keys[ix.index("clientOrderId")]) or is_vacio(keys[ix.index("clientOrderId")]))
-                        ):
-
-                            # obtiene los datos necesarios para establecer relación get_live_orders()
-                            symbol = orden["ticker"]
-                            iid_order = keys[ix.index("id_order")]
-                            values = {"clientOrderId": orden["orderId"]}
-                            self.RepositorioOportunidades.update_order_trader(
-                                account=account,
-                                values=values,
-                                symbol=symbol,
-                                orderid=iid_order,
-                            )
-
-                            return True, values["clientOrderId"], iid_order
-                        else:
-
-                            # caso que clientOrderId a la orden activa de la API
-                            if is_numeric(keys[ix.index("clientOrderId")]):
-                                if int(keys[ix.index("clientOrderId")]) == orden["orderId"]:
-                                    return (
-                                        True,
-                                        orden["orderId"],
-                                        keys[ix.index("id_order")],
-                                    )
-                    return False, clientOrderId, id_order
-                except Exception as e:
-                    print("ubica_confirm(): {}".format(e))
-
-            try:
-                orders = []
-                response = self.IClient.get_live_orders()
-                if response:
-                    listOrder = response["orders"]
-                    for i, order in enumerate(listOrder):
-                        insert, id_order, id_enviar = False, "", ""
-
-                        if order["status"] == "Inactive":
-                            found, id_order, id_enviar = ubica_confirm(
-                                orden=order,
-                                conid=order["conid"],
-                                orderid=order["orderId"],
-                                account=self.account,
-                                vehiculo=self.vehiculo,
-                            )
-                            insert = True if found else False
-
-                        if order["status"] == "Submitted":
-
-                            # verifica si la orden será mostrada en las activas y cambia status
-                            insert, id_order, id_enviar = verifica_status(order)
-
-                        # ubica conid para almacenar en lista de órdenes
-                        if insert:
-                            lista = {
-                                "account": self.account,
-                                "conid": order["conid"],
-                                "symbol": order["ticker"],
-                                "side": order["side"],
-                                "orderType": order["origOrderType"],
-                                "price": order["price"],
-                                "quantity": order["totalSize"],
-                                "tif": order["timeInForce"],
-                                "status": order["status"],
-                                "id_order": id_order,
-                                "id_enviar": id_enviar,
-                                "stampPlace": order["lastExecutionTime_r"],
-                                "stampSubmit": " ",
-                            }
-                            orders.append(lista)
-
-                    # almacena orders activas
-                    self.orders.update({"Stock": orders})
-            except Exception as e:
-                print("[get_orders_binance()]: {}".format(e))
 
         # obtiene trader para las acciones
         def trader_iteractive():
@@ -1676,47 +1397,7 @@ class DatosVehivulo(TickerInfo, MyOrders):
 
     """ actualiza stock en tabla market -- estrategia de dividendos para el portfolio"""
 
-    def _get_conid_from_symbol(self, symbol):
-        """
-        Busca el conid correspondiente a un símbolo en self.positions.
-
-        Args:
-            symbol: Símbolo del activo (ej: "AAPL", "MSFT")
-
-        Returns:
-            conid si se encuentra, None si no existe
-        """
-        try:
-            for position in self.positions:
-                if position["ticket"] == symbol:
-                    return position["conid"]
-            return None
-        except Exception as e:
-            print(f"[_get_conid_from_symbol({symbol})]: {e}")
-            return None
-
     """ Helper: calcula meses de pago desde ex-dividend date"""
-
-    def _parse_ib_date(self, date_str):
-        """
-        Parsea fecha de IB en formato "Mar13'26" a datetime.
-
-        Args:
-            date_str: String con formato "MonDD'YY" (ej: "Mar13'26")
-
-        Returns:
-            datetime object o None si falla
-        """
-        try:
-            if not date_str or date_str == "":
-                return None
-
-            # Formato IB: "Mar13'26" -> Marzo 13, 2026
-            exdiv_date = datetime.strptime(date_str, "%b%d'%y")
-            return exdiv_date
-        except Exception as e:
-            print(f"[_parse_ib_date({date_str})]: {e}")
-            return None
 
     def _validate_dividend_data_freshness(self, symbol, activo, dividends_history, display_log=False):
         """
@@ -1839,68 +1520,6 @@ class DatosVehivulo(TickerInfo, MyOrders):
             print(f"[_validate_dividend_data_freshness()]: {e}")
             traceback.print_exc()
             return True, ""  # En caso de error, asumir válido para no bloquear
-
-    def _extract_dividend_payment_months(self, dividends_history):
-        """
-        Extrae meses de pago de dividendos desde el historial real (últimos 12 meses).
-
-        Basado en test_yfinance_dividends_fields.py - Método mejorado que:
-        - Analiza pagos de los últimos 12 meses (no solo año anterior)
-        - Maneja correctamente zonas horarias
-        - Detecta frecuencia de pago (mensual, trimestral, semestral, anual)
-        - Retorna nombres de meses en inglés para consistencia
-
-        Args:
-            dividends_history (pd.Series): Serie de pandas con historial de dividendos
-                                          (index: fechas, values: montos)
-
-        Returns:
-            tuple: (meses_pago, frecuencia, total_ttm)
-                - meses_pago (list): Lista de nombres de meses (ej: ["March", "June", "September", "December"])
-                - frecuencia (int): Número de pagos por año detectados
-                - total_ttm (float): Total pagado en últimos 12 meses (Trailing Twelve Months)
-        """
-        try:
-            if len(dividends_history) == 0:
-                return [], 0, 0.0
-
-            # Calcular fecha de corte (últimos 12 meses)
-            cutoff_date = pd.Timestamp.now() - pd.DateOffset(months=12)
-            cutoff_date = cutoff_date.tz_localize(None)
-
-            # Normalizar índice de dividendos (quitar zona horaria si existe)
-            dividends_index = dividends_history.index
-            if dividends_index.tz is not None:
-                dividends_index = dividends_index.tz_localize(None)
-
-            # Filtrar dividendos de los últimos 12 meses
-            recent_dividends = [
-                (date, dividends_history.loc[dividends_history.index == date].iloc[0])
-                for date in dividends_history.index
-                if date.tz_localize(None) > cutoff_date
-            ]
-
-            if not recent_dividends:
-                return [], 0, 0.0
-
-            # Calcular total TTM
-            total_ttm = sum(amount for _, amount in recent_dividends)
-
-            # Detectar frecuencia (número de pagos/año)
-            frecuencia = len(recent_dividends)
-
-            # Extraer meses únicos de pago
-            months_paid = [date.month for date, _ in recent_dividends]
-            unique_months = sorted(set(months_paid))
-
-            # Convertir números de mes a nombres en inglés
-            month_names = [datetime(2000, m, 1).strftime("%B") for m in unique_months]
-
-            return month_names, frecuencia, total_ttm
-
-        except Exception as e:
-            print(f"[_extract_dividend_payment_months()]: {e}")
-            return [], 0, 0.0
 
     def dividends_en_market_stock(self, activos):
         def categoria_default(quote_type):
@@ -2099,17 +1718,6 @@ class DatosVehivulo(TickerInfo, MyOrders):
                             self.root.after(0, lambda: self.nb.tab(self.win1, style="IB_OFFLINE.TNotebook.Tab"))
                         time.sleep(30)
 
-            def websocket_client(limit, task):
-                nonlocal iteraClient
-                while True:
-                    try:
-                        DataHub.update_self_procesos(proces="thread", tarea=task, itera=iteraClient)
-                        self.schedule_WebsocketBinanceApiClient(limit=limit)
-                        iteraClient += 1
-                    except Exception as e:
-                        self.logger.error(f"websocket_client(): {e}")
-                        time.sleep(30)
-
             try:
                 # Start de positions -------------------------------------------------------------------------------
                 self.carga_inversion_en_positions()
@@ -2130,9 +1738,6 @@ class DatosVehivulo(TickerInfo, MyOrders):
 
                 socket = "WebsocketBinanceStream_OnMessage(Crypto)"
                 DataHub.procesos.append({"widget": {socket: 0}})
-
-                # Start de Websocket Client (orders, trader) ------------------------------------------------------
-                TSocket, iteraClient = 360, 1
             except Exception as e:
                 print(f"run_cryptos(): {e}")
 
@@ -2717,8 +2322,6 @@ class DashMain:
         # Inicializa maganer de eventos -------------------------------------------------------------------------------
         DataHub.manager_events = ManagerEvents(logger="root", GlobalHub=DataHub)
         DataHub.manager_events.run_scheduler()
-
-        # DashMain.manager_after = MangerAfterEvents(AppRoot=self.root, logger="root")
 
     def on_tab_changed(self, event):
         """cambia estilo notebook ----------------------------------------------------------------------------------------"""
@@ -5024,7 +4627,6 @@ class DashMain:
         if self.is_running:
             after_id = self.root.after(1200000, lambda: self.graficos_main())
             self.after_ids.append(after_id)
-        # DataHub.manager_after._safe(1200000, self.graficos_main(), name="graficos_main")
 
     def setup_config(self):
         """

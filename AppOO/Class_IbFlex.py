@@ -186,12 +186,6 @@ class Class_IbFlex:
         """
         return self._parse_response(self.download_raw())
 
-    def parse_file(self, path: str) -> pd.DataFrame:
-        """Parsea un archivo local XML o CSV (auto-detectado)."""
-        with open(path, encoding="utf-8-sig") as f:
-            raw = f.read()
-        return self._parse_response(raw)
-
     def import_from_file(self, db, account_id: str, path: str) -> dict:
         """Importa trades desde un archivo local (CSV o XML) a ib_flex_trades."""
         with open(path, encoding="utf-8-sig") as f:

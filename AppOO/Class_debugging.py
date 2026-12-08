@@ -119,37 +119,7 @@ class ManagerEvents:
         except Exception as e:
             self.logger.error(f"❌ Error al iniciar scheduler: {e}")
 
-    # ---------------- Monitor & Rearmado ----------------
-    def monitor_and_restart(self, check_interval=10):
-        """
-        Monitorea el estado de threads y jobs, y rearma si detecta caída.
-        """
-
-        def monitor_loop():
-            while True:
-                # Verifica threads
-                for name, thread in list(self.threads.items()):
-                    if not thread.is_alive() and self.running_flags.get(name, False):
-                        self.logger.warning(f"🔄 Thread {name} caído. Rearmando...")
-                        target, args, kwargs = self.thread_params.get(name, (None, (), {}))
-                        if target:
-                            self.register_thread(name, target, *args, **kwargs)
-
-                # Verifica jobs (schedules)
-                for name, job in list(self.jobs.items()):
-                    if job not in schedule.jobs:
-                        self.logger.warning(f"🔄 Job {name} caído. Rearmando...")
-                        params = self.job_params.get(name)
-                        if params:
-                            interval_sec, func, args, kwargs = params
-                            self.register_job(name, interval_sec, func, *args, **kwargs)
-
-                time.sleep(check_interval)
-
-        t = threading.Thread(target=monitor_loop, name="MonitorRestart", daemon=True)
-        t.start()
-        self.logger.info("✅ Monitor de threads/jobs iniciado.")
-
+    # ---------------- Detener ----------------
     def stop_all(self):
         for name in list(self.threads.keys()):
             self.stop_thread(name)
@@ -157,69 +127,6 @@ class ManagerEvents:
             self.stop_job(name)
 
         self.logger.warning("🛑 Todos los threads y jobs detenidos.")
-
-    def restart_all(self):
-        for name, thread in list(self.threads.items()):
-            if not thread.is_alive():
-                target, args, kwargs = self.thread_params.get(name, (None, (), {}))
-                if target:
-                    self.register_thread(name, target, *args, **kwargs)
-        for name, job in list(self.jobs.items()):
-            if job not in schedule.jobs:
-                params = self.job_params.get(name)
-                if params:
-                    interval_sec, func, args, kwargs = params
-                    self.register_job(name, interval_sec, func, *args, **kwargs)
-        self.logger.warning("🔄 Todos los threads y jobs rearmados.")
-
-
-# Clase principal para eventos after de tkinter
-class MangerAfterEvents:
-    def __init__(self, AppRoot, logger):
-        self.root = AppRoot
-        self.after_jobs = {}
-        self.app_running = True
-
-        # Asigna Nombre Logging
-        self.logger = logging.getLogger(logger)
-        self.logger.info("✅ ManagerEvents inicializado correctamente.")
-
-    # ---------------- After -----------------
-    def _safe(self, delay_ms, callback, name=None):
-        """Programa un after() y lo registra para poder cancelarlo luego."""
-        if not self.app_running:
-            return None
-
-        if name is None:
-            name = f"job_{len(self.after_jobs)}"
-
-        try:
-            job_id = self.root.after(delay_ms, lambda: self._run_callback(name, callback))
-            self.after_jobs[name] = job_id
-            return job_id
-        except Exception as e:
-            print(f"[after_safe] error creando after(): {e}")
-            return None
-
-    def _run_callback(self, name, callback):
-        """Ejecuta el callback y lo limpia de la lista si corresponde."""
-        if name in self.after_jobs:
-            del self.after_jobs[name]
-        if self.app_running:
-            try:
-                callback()
-            except Exception as e:
-                print(f"[after_safe] error en callback {name}: {e}")
-
-    def _cancel_all(self):
-        """Cancela todas las tareas pendientes."""
-        self.app_running = False
-        for name, job_id in list(self.after_jobs.items()):
-            try:
-                self.root.after_cancel(job_id)
-            except Exception:
-                pass
-        self.after_jobs.clear()
 
 
 class Debugging:
@@ -591,12 +498,6 @@ class Debugging:
                 )
             )
         )
-
-    def show_config(self):
-        print("🔍 Configuración actual del logger:")
-        # print("Nivel global:", logging.getLevelName(self.logger.level))
-        for logg, handler in self.logger.items():
-            print(f" - {logg}::nivel {logging.getLevelName(handler.level)}")
 
     def monitor_system(self, interval=1, task_name="SystemMonitor"):
         """

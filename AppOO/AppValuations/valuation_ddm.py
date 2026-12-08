@@ -180,30 +180,6 @@ class DividendDiscountModel:
 
 
 # ================================================
-# Función de ayuda para calcular tasa de crecimiento histórica
-# ================================================
-def calculate_historical_growth(dividends_list):
-    """
-    Calcula CAGR (Compound Annual Growth Rate) de dividendos históricos
-
-    dividends_list: lista de dividendos anuales [más antiguo ... más reciente]
-    """
-    if len(dividends_list) < 2:
-        return None
-
-    start = dividends_list[0]
-    end = dividends_list[-1]
-    years = len(dividends_list) - 1
-
-    if start <= 0 or end <= 0:
-        return None
-
-    cagr = (end / start) ** (1 / years) - 1
-
-    return cagr
-
-
-# ================================================
 # Ejemplo de uso
 # ================================================
 if __name__ == "__main__":

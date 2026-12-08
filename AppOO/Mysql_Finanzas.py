@@ -99,28 +99,6 @@ class FinanceScreen(BDsystem):  # ----------------------------------------------
         finally:
             conn.close()
 
-    def get_account_id(self, label: str) -> int | None:
-        """Resuelve account_id a partir del label 'Banco — Cuenta'."""
-        parts = label.split(" — ", 1)
-        if len(parts) != 2:
-            return None
-        conn = self._conectar("fin_accounts.select")
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                """SELECT a.id FROM fin_accounts a
-                   JOIN fin_banks b ON b.id = a.bank_id
-                   WHERE b.name = %s AND a.name = %s""",
-                (parts[0], parts[1]),
-            )
-            row = cursor.fetchone()
-            return row[0] if row else None
-        except (Exception, connect.Error) as e:
-            print(f"[Mysql:: FinanceScreen.get_account_id()]: {e}")
-            return None
-        finally:
-            conn.close()
-
     def get_coverage(self) -> list[dict]:
         """
         Estado de carga de cada cuenta activa: último movimiento real, días de atraso, próximo cierre y semáforo.
@@ -788,32 +766,6 @@ class FinanceScreen(BDsystem):  # ----------------------------------------------
 
         now = _dt.now()
         return now.month, now.year
-
-    def get_tasa(self, currency: str, fecha) -> float | None:
-        """Devuelve tasa fiat→USDT más cercana a fecha desde booktrading.
-        USD → 1.0 directo. ARS/VES → busca en booktrading por categoria."""
-        if currency == "USD":
-            return 1.0
-        categoria = {"ARS": "ARS", "VES": "VES"}.get(currency)
-        if not categoria:
-            return None
-        conn = self._conectar("booktrading.tasa")
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                """SELECT preciotrans FROM booktrading
-                   WHERE categoria=%s AND simbolo='USDT' AND preciotrans > 0
-                   ORDER BY ABS(TIMESTAMPDIFF(SECOND, fechahora, %s))
-                   LIMIT 1""",
-                (categoria, fecha),
-            )
-            row = cursor.fetchone()
-            return float(row[0]) if row else None
-        except (Exception, connect.Error) as e:
-            print(f"[Mysql:: FinanceScreen.get_tasa()]: {e}")
-            return None
-        finally:
-            conn.close()
 
     def update_txn_category(self, txn_id: int, category_id: int | None) -> bool:
         """Actualiza la categoría de una transacción. Retorna True si tuvo efecto."""

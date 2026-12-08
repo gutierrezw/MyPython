@@ -34,27 +34,6 @@ ROp = RepositorioOportunidadesBuySell()
 Inv = IPerformance()
 
 
-def plot_index(wperf, fg, log=True):
-    ax = fg.add_subplot()
-    ax.plot(wperf.index, wperf[cum_index], label="S&P 500 Return ")
-
-    ax.set_facecolor("black")
-    titulo = "S&P 500 Cumulative Logaritico" if log else "S&P 500 Cumulative Return "
-    fg.suptitle(titulo, fontsize="medium", color="cyan")
-    fg.legend(loc="outside upper right", fontsize=6)
-
-    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b-%y"))
-    ax.yaxis.set_major_formatter(porcentaje)
-
-    ax.set_ylabel("Cumulative Return", fontsize=6)
-
-    xlabels = ax.get_xticklabels()
-    ylabels = ax.get_yticklabels()
-    plt.setp(xlabels, ha="right", rotation=20, fontsize=6, color="white")
-    plt.setp(ylabels, ha="right", fontsize=6, color="white")
-    ax.grid(True)
-
-
 def plot_asset(wperf):
     fg2.clear()
     ax = fg2.add_subplot()
@@ -150,18 +129,6 @@ def procesar_cuenta_desde_inicio(new_diaria=True, insert=False):
     # inserta tabla inversion_performance desde el inicio
     if insert:
         inserta_index_performa(df_performa)
-
-
-def procesar_cuenta_desde_app(new_diaria=True, insert=False):
-    book, ix = [], []
-
-    #  True para construir diaria y graficar
-    if new_diaria:
-        book, ix = ROp.select_booktrading(accion="diaria_app", account=account, idivisa=divisa)
-        path = detalle_book(account=account, vehiculo=vehiculo, book=book, ix=ix, option="app")
-
-        # Leer CSV e inserta después de ultima diaria
-        diaria, iy = read_csv_insert_diaria(path=path, insert=False)
 
 
 if __name__ == "__main__":

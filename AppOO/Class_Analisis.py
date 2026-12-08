@@ -288,18 +288,6 @@ class AnalisisBase:
         entry.grid(row=row, column=1, padx=10, pady=3, sticky="w")
         return row + 1
 
-    @staticmethod
-    def _sin_outliers(df, col):
-        """Excluye outliers estadísticos por IQR×3 en la columna dada."""
-        if df.empty or col not in df.columns or len(df) < 3:
-            return df
-        q1 = df[col].quantile(0.25)
-        q3 = df[col].quantile(0.75)
-        iqr = q3 - q1
-        if iqr == 0:
-            return df
-        return df[(df[col] >= q1 - 3 * iqr) & (df[col] <= q3 + 3 * iqr)]
-
     def obtener_color_ganancia(self, valor):
         """Retorna color según ganancia/pérdida"""
         if valor > 0:
@@ -810,13 +798,6 @@ class AnalisisBase:
             traceback.print_exc()
             return row
 
-    @staticmethod
-    def margin_risk(total_position, equity, beta):
-        """Riesgo de margen ajustado por beta: usage = deuda/equity, risk = usage × beta."""
-        debt = max(0.0, total_position - equity)
-        usage = debt / equity if equity > 0 else 0.0
-        return {"usage": usage, "risk": usage * beta}
-
     def _fetch_historico_yfinance(self):
         """Descarga 6 meses de precios para todos los símbolos activos (batch único). Subclases pueden override."""
         try:
@@ -943,69 +924,6 @@ class AnalisisBase:
         scrollbar.pack(side="right", fill="y")
 
         return row + 1
-
-    def crear_grafico_todas_posiciones(self, parent, df, row):
-        """
-        Gráfico de barras horizontales con TODAS las posiciones ordenadas de mayor a menor ganancia_pct.
-        Cada barra muestra: símbolo | valor_actual | ganancia_pct.
-        La altura de la figura escala con la cantidad de posiciones.
-        """
-        if df is None or df.empty:
-            return row
-        try:
-            df_sorted = df.sort_values("ganancia_pct", ascending=True).copy()
-            n = len(df_sorted)
-            nombres = [s[:12] for s in df_sorted["symbol"]]
-            valores = df_sorted["ganancia_pct"].values
-            valores_usd = df_sorted["valor_actual"].values
-            colores = ["#2ecc71" if v >= 0 else "#e74c3c" for v in valores]
-
-            altura = max(2.0, n * 0.32)
-            fg = Figure(figsize=(5.4, altura), dpi=100)
-            fg.patch.set_facecolor(self.CG_COLOR)
-            ax = fg.add_subplot(111)
-            ax.set_facecolor(self.CG_COLOR)
-
-            bars = ax.barh(nombres, valores, color=colores, height=0.65)
-            ax.axvline(0, color="gray", linewidth=0.6)
-            ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f"{x:+.0f}%"))
-            ax.tick_params(colors="white", labelsize=6)
-            ax.spines[["top", "right"]].set_visible(False)
-            for sp in ["bottom", "left"]:
-                ax.spines[sp].set_color("gray")
-            ax.grid(axis="x", alpha=0.2, color="gray")
-
-            # Etiqueta: valor USD + pct fuera de la barra
-            xmax = max(abs(valores)) if len(valores) else 1
-            offset = xmax * 0.02
-            for bar, val, usd in zip(bars, valores, valores_usd):
-                ha = "left" if val >= 0 else "right"
-                x = val + offset if val >= 0 else val - offset
-                ax.text(
-                    x,
-                    bar.get_y() + bar.get_height() / 2,
-                    f"${usd:,.0f}  {val:+.1f}%",
-                    va="center",
-                    ha=ha,
-                    fontsize=5,
-                    color="white",
-                )
-
-            fg.suptitle("Detalle de Posiciones", fontsize=9, color="white", y=0.99)
-            fg.subplots_adjust(left=0.30, right=0.95, top=0.94, bottom=0.08)
-
-            frame_g = tk.Frame(parent, bg=self.CG_COLOR)
-            frame_g.grid(row=row, column=0, columnspan=2, padx=5, pady=3, sticky="ew")
-            canvas = FigureCanvasTkAgg(fg, master=frame_g)
-            canvas.get_tk_widget().pack(fill="x", expand=True)
-            canvas.draw()
-            return row + 1
-
-        except Exception as e:
-            _logger.error(f"[crear_grafico_todas_posiciones]: {e}")
-            traceback.print_exc()
-            return row
-
 
 class AnalisisFCI(AnalisisBase):
     """Análisis específico para Fondos Comunes de Inversión"""

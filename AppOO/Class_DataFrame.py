@@ -117,9 +117,6 @@ class DataFrameCache:
     def add_bypass(self, symbol):
         self._bypass.add(symbol.upper())
 
-    def remove_bypass(self, symbol):
-        self._bypass.discard(symbol.upper())
-
     def stats(self):
         ks = self.keys()
         symbols = []
@@ -193,126 +190,6 @@ def use_dataframe_cache(df_cache):
 # 📈 Instancia global del cache
 # ============================================================
 CacheHut = DataFrameCache(maxsize=200, ttl=1800)
-
-
-# resumen datos fundamentales de activo ------------------------------------------------------------------------------------------
-class InfoYfinance:
-    def __init__(self, symbol, activo):
-        self.info_list = [
-            "lastFiscalYearEnd",
-            "shortName",
-            "lastPrice",
-            "previous_close",
-            "open",
-            "marketCap",
-            "country",
-            "ipoyear",
-            "volume",
-            "sector",
-            "industry",
-            "dividendRate",
-            "dividendYield",
-            "exDividendDate",
-            "payoutRatio",
-            "fiveYearAvgDividendYield",
-            "trailingAnnualDividendRate",
-            "trailingAnnualDividendYield",
-            "trazaDividends",
-            "lastDividendValue",
-            "beta",
-            "trailingPE",
-            "forwardPE",
-            "pegRatio",
-            "averageVolume",
-            "fiftyTwoWeekLow",
-            "fiftyTwoWeekHigh",
-            "fiftyDayAverage",
-            "twoHundredDayAverage",
-            "currency",
-            "priceToBook",
-            "trailingEps",
-            "forwardEps",
-            "targetHighPrice",
-            "targetLowPrice",
-            "targetMeanPrice",
-            "totalDebt",
-            "returnOnAssets",
-            "returnOnEquity",
-            "earningsGrowth",
-            "revenueGrowth",
-            "freeCashflow",
-            "grossMargins",
-            "ebitdaMargins",
-            "operatingMargins",
-            "financialCurrency",
-            "trailingPegRatio",
-            "firstTradeDateEpochUtc",
-            "website",
-        ]
-        self.info = self.get_info_yf(symbol, activo)
-
-    def get_info_yf(self, symbol, activo) -> dict:
-        get_info = {}
-        try:
-            if symbol is not None:
-                # recorre los activos necesarios de market
-                if activo is not None:
-                    for i, keys in enumerate(self.info_list):
-                        if keys in activo:
-                            # asegura escribir  formato de fechas
-                            if keys in (
-                                "lastFiscalYearEnd",
-                                "exDividendDate",
-                                "firstTradeDateEpochUtc",
-                            ):
-                                get_info.update({keys: datetime.fromtimestamp(activo[keys])})
-                            else:
-                                if activo[keys] is not None:
-                                    get_info.update({keys: activo[keys]})
-
-                        elif "lastFiscalYearEnd" not in activo:
-                            if "fundInceptionDate" in activo:
-                                get_info.update(
-                                    {"lastFiscalYearEnd": datetime.fromtimestamp(activo["fundInceptionDate"])}
-                                )
-                            else:
-                                get_info.update({"lastFiscalYearEnd": datetime.now().date()})
-
-                    # asegura que el registro tenga lastFiscalYearEnd
-                    if "lastFiscalYearEnd" not in get_info and "exDividendDate" in activo:
-                        get_info.update({"lastFiscalYearEnd": datetime.fromtimestamp(activo["exDividendDate"])})
-
-                    # asegura que el registro tenga exDividendDate
-                    if "exDividendDate" not in activo:
-                        get_info.update({"exDividendDate": datetime.now().date()})
-
-                    if "previous_close" in activo:
-                        price = activo["previous_close"]
-                    elif "open" in activo:
-                        price = activo["open"]
-                    elif "bid" in activo:
-                        price = activo["bid"]
-
-                    # asegura que se informe 'dividendRate'
-                    if "dividendYield" in get_info and "dividendRate" not in get_info:
-                        rate = price * get_info["dividendYield"] / 100
-                        get_info.update({"dividendRate": rate})
-
-                    elif "dividendYield" in get_info and "dividendRate" in get_info:
-                        if get_info["dividendRate"] > 0:
-                            rate = price * get_info["dividendYield"] / 100
-                            get_info.update({"dividendRate": rate})
-
-                    # asegura nombre de la empresa
-                    if "shortName" not in get_info and "longName" in activo:
-                        get_info.update({"shortName": activo["longName"]})
-                    elif "shortName" not in get_info and "longName" not in activo:
-                        if "longBusinessSummary" in activo:
-                            get_info.update({"shortName": activo["longBusinessSummary"][0:30]})
-
-                return get_info
-        except EncodingWarning as e:
-            print("[get_info_yf()]: {}".format(e))
 
 
 # =================================================================
@@ -860,26 +737,6 @@ def get_extractos_csv(account=None, ruta=None):
     except Exception as error:
         print("[Error::  get_extractos_csv()]: {}".format(error))
         return {}, None
-
-
-def get_index_performa(vehiculo=None, date=None):
-    """
-    @param vehiculo: tipo de inversión stock, Crypto
-    @param date:  fecha de inicio para cálculo de performa
-    @return:  entrega DATAFRAME, desempeño de índice a partir de fecha de inicio. Cálculo logarithmic o arithmetic
-    """
-
-    hoy = datetime.now().date()
-    f_inicio = date - timedelta(days=5)
-    symbol, rtn_index, cum_index, index_ref = vehiculo_parm(vehiculo=vehiculo)
-    performa = pd.DataFrame()
-
-    activo, datos = get_yfinance(ticket=symbol, vehiculo="download", desde=f_inicio, hasta=hoy)
-
-    performa[rtn_index] = datos["Close"].pct_change()
-    performa[cum_index] = (1 + performa[rtn_index]).cumprod() - 1
-
-    return performa.iloc[-1][rtn_index], rtn_index, cum_index, index_ref
 
 
 # gráfica de symbol con sus indicadores y Fibonacci

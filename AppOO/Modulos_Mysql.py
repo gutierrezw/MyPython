@@ -236,66 +236,6 @@ class BDsystem:  # -------------------------------------------------------------
             if conn:
                 conn.close()
 
-    @staticmethod
-    def update_sesion_fecha_fund(vehiculo: str, fecha_fund) -> bool:
-        """
-        Actualiza fechaFund de una sesión.
-
-        Args:
-            vehiculo: Tipo de vehículo (Stock, Crypto, etc.)
-            fecha_fund: Fecha fundamental
-
-        Returns:
-            bool: True si actualización exitosa, False en caso contrario
-        """
-        sql = "UPDATE sesion SET fefund=%s WHERE vehiculo=%s"
-        conn = BDsystem.connect_dbase("Fe.fundamental.Update", False)
-
-        try:
-            cursor = conn.cursor()
-            cursor.execute(sql, (fecha_fund, vehiculo))
-            conn.commit()
-            return True
-        except Exception as error:
-            print(f"[Mysql::update_sesion_fecha_fund()]: {error}")
-            conn.rollback()
-            return False
-        finally:
-            if cursor:
-                cursor.close()
-            if conn:
-                conn.close()
-
-    @staticmethod
-    def update_sesion_strategy(vehiculo: str, xstrategy: str) -> bool:
-        """
-        Actualiza xstrategy de una sesión.
-
-        Args:
-            vehiculo: Tipo de vehículo (Stock, Crypto, etc.)
-            xstrategy: Estrategia a aplicar
-
-        Returns:
-            bool: True si actualización exitosa, False en caso contrario
-        """
-        sql = "UPDATE sesion SET xstrategy=%s WHERE vehiculo=%s"
-        conn = BDsystem.connect_dbase("Strategy.Update", False)
-
-        try:
-            cursor = conn.cursor()
-            cursor.execute(sql, (xstrategy, vehiculo))
-            conn.commit()
-            return True
-        except Exception as error:
-            print(f"[Mysql::update_sesion_strategy()]: {error}")
-            conn.rollback()
-            return False
-        finally:
-            if cursor:
-                cursor.close()
-            if conn:
-                conn.close()
-
     # cagar imagen desde sys_objetos
     def select_image(idd=None, size=(20, 20)):
         imagen0, xlis = BDsystem.select_objeto(codigo=idd)
@@ -541,36 +481,6 @@ class BDsystem:  # -------------------------------------------------------------
                 conn.close()
 
     @staticmethod
-    def get_all_modelos_ia() -> list:
-        """
-        Obtiene todos los modelos IA registrados.
-
-        Returns:
-            Lista de dicts con la configuración de cada modelo
-        """
-        try:
-            conn = BDsystem.connect_dbase("select.define_modelosia", False)
-            cursor = conn.cursor()
-
-            sql = "SELECT * FROM bdinv.modelos_ia ORDER BY modelo"
-            cursor.execute(sql)
-            results = cursor.fetchall()
-
-            if not results:
-                return []
-
-            columns = [col[0] for col in cursor.description]
-            return [dict(zip(columns, row)) for row in results]
-        except Exception as error:
-            print(f"[Mysql::get_all_modelos_ia()]: {error}")
-            return []
-        finally:
-            if cursor:
-                cursor.close()
-            if conn:
-                conn.close()
-
-    @staticmethod
     def insert_modelo_ia(
         modelo: str,
         nombre: str,
@@ -642,33 +552,6 @@ class BDsystem:  # -------------------------------------------------------------
             return rows_affected > 0
         except Exception as error:
             print(f"[Mysql::update_modelo_ia()]: {error}")
-            return False
-
-    @staticmethod
-    def delete_modelo_ia(modelo: str) -> bool:
-        """
-        Elimina un modelo IA.
-
-        Args:
-            modelo: Identificador del modelo a eliminar
-
-        Returns:
-            True si se eliminó correctamente, False en caso de error
-        """
-        try:
-            conn = BDsystem.connect_dbase("delete.define_modelosia", False)
-            cursor = conn.cursor()
-
-            sql = "DELETE FROM bdinv.modelos_ia WHERE modelo = %s"
-            cursor.execute(sql, (modelo,))
-            conn.commit()
-
-            rows_affected = cursor.rowcount
-            cursor.close()
-            conn.close()
-            return rows_affected > 0
-        except Exception as error:
-            print(f"[Mysql::delete_modelo_ia()]: {error}")
             return False
 
     @staticmethod

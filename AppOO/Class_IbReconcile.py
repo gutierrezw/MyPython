@@ -313,29 +313,6 @@ class Class_IbReconcile:
             )
         return sqls
 
-    def apply_fix(self, df: pd.DataFrame, db_write) -> dict:
-        """
-        Aplica los UPDATE directamente en DB para los registros con diff != 0.
-        db_write: conexión MySQL (cursor con autocommit o conn.cursor())
-        Retorna dict {symbol: resultado}.
-        NO llamar sin confirmar fix_sqls() primero.
-        """
-        results = {}
-        for _, row in df[df["diff"].abs() > 0.001].iterrows():
-            symbol = row["symbol"]
-            if row["bt_id"] is None:
-                results[symbol] = "SKIP — bt_id NULL"
-                continue
-            try:
-                db_write.execute(
-                    "UPDATE booktrading SET stock = %s WHERE id = %s",
-                    (row["expected"], row["bt_id"]),
-                )
-                results[symbol] = f"OK — stock={row['expected']:.4f} (id={row['bt_id']})"
-            except Exception as e:
-                results[symbol] = f"ERROR — {e}"
-        return results
-
     # ------------------------------------------------------------------
     # Corrección
     # ------------------------------------------------------------------

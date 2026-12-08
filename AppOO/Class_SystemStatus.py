@@ -12,7 +12,6 @@ from Modulos_python import (
     timedelta,
     pd,
     plt,
-    animation,
     schedule,
     traceback,
     logging,
@@ -135,14 +134,6 @@ class system_status(tk.Frame):
 
             # Limpiar lista
             self.after_ids.clear()
-
-            # Detener animación de monitor_realtime si existe
-            if hasattr(self, "monitor_animation") and self.monitor_animation:
-                try:
-                    self.monitor_animation.event_source.stop()
-                    self.monitor_animation = None
-                except:
-                    pass
 
             print("✅ system_status: Recursos liberados correctamente")
 
@@ -322,7 +313,6 @@ class system_status(tk.Frame):
             # Registrar el after_id para poder cancelarlo luego
             after_id = self.system.after(2000, update_status)
             self.after_ids.append(after_id)
-            # DataHub.manager_after._safe(2000, update_status(), name="update_status")
 
         try:
             # Configurar el Treeview
@@ -576,7 +566,6 @@ class system_status(tk.Frame):
             # Registrar el after_id para poder cancelarlo luego
             after_id = self.system.after(30000, update_datahub)
             self.after_ids.append(after_id)
-            # DataHub.manager_after._safe(30000, update_datahub(), name="update_datahub")
 
         try:
             # Frame superior para botones
@@ -1040,25 +1029,6 @@ class system_status(tk.Frame):
                         "description": "Streaming de precios en tiempo real",
                     }
 
-                # Binance API Client
-                try:
-                    binance_api = hasattr(DataHub, "WsClient") and DataHub.WsClient is not None
-                    apis["Binance API"] = {
-                        "status": "🟢 Conectado" if binance_api else "🔴 Desconectado",
-                        "type": "WebSocket API Client",
-                        "endpoint": "wss://ws-api.binance.com:443/ws-api/v3",
-                        "connected": binance_api,
-                        "description": "API de trading y consultas",
-                    }
-                except:
-                    apis["Binance API"] = {
-                        "status": "⚪ No Disponible",
-                        "type": "WebSocket API Client",
-                        "endpoint": "N/A",
-                        "connected": False,
-                        "description": "API de trading y consultas",
-                    }
-
                 # Yahoo Finance
                 try:
                     yf_st = get_yf_status()
@@ -1384,9 +1354,6 @@ class system_status(tk.Frame):
                     elif api_name == "Binance WebSocket":
                         if DataHub.WStreams:
                             DataHub.WStreams.stop()
-                    elif api_name == "Binance API":
-                        if DataHub.WsClient:
-                            DataHub.WsClient.stop()
                     elif api_name == "Interactive Brokers":
                         # create_session() revalida la sesion REST y no toca el stream. El 2026-10-23 el boton
                         # reporto "cuenta <Stock> verificada OK" con los precios congelados desde las 08:18 y
@@ -1403,7 +1370,7 @@ class system_status(tk.Frame):
 
             threading.Thread(target=_run, daemon=True, name=f"Reconnect_{api_name}").start()
 
-        _RESTARTABLE = {"TradingView Server", "Binance WebSocket", "Binance API", "Interactive Brokers"}
+        _RESTARTABLE = {"TradingView Server", "Binance WebSocket", "Interactive Brokers"}
 
         def on_right_click(event):
             selected = lista.identify_row(event.y)
@@ -1860,14 +1827,6 @@ class system_status(tk.Frame):
                     else:
                         heading_text = tree.heading(col_name, "text")
                         tree.heading(col_name, text=heading_text.replace(" ▼", "").replace(" ▲", ""))
-
-            # Vincular clic en encabezados
-            def _on_heading_click(event):
-                col = tree.identify_column(event.x)
-                col_map = {"#0": "#0", "#1": "Nivel", "#2": "Intervalo", "#3": "Estado", "#4": "Run", "#5": "Próxima", "#6": "Descripción"}
-                col_name = col_map.get(col, None)
-                if col_name:
-                    _sort_by_column(col_name)
 
             tree.heading("#0", text="Agente", command=lambda: _sort_by_column("#0"))
             tree.heading("Nivel", text="Nv", command=lambda: _sort_by_column("Nivel"))
@@ -2588,97 +2547,6 @@ class system_status(tk.Frame):
             show_gap_summary()
         except Exception as e:
             print(f"rebalanceo_system(): {e}")
-
-    # plot uso %CPU y %RAM
-    def monitor_realtime(self):
-        """
-        Dibuja el gráfico en tiempo real de CPU y RAM.
-        """
-
-        # valida se debe mostrar o no performance
-        if not DataHub.display:
-            return
-
-        # variables de entorno
-        colorfondo = DataHub.cchart["plot5"]
-        colorCpu = DataHub.cchart["plot4"]
-        colorRam = DataHub.cchart["plot2"]
-        ColorAx = DataHub.cchart["texto"]
-        ColorAy = DataHub.cchart["texto"]
-        ColorTt = DataHub.cchart["titulo"]
-
-        self.fg.clear()
-        self.ax = self.fg.add_subplot()
-        self.ax.set_facecolor(colorfondo)
-
-        # plot graficos
-        (line_cpu,) = self.ax.plot([], [], color=colorCpu)
-        (line_mem,) = self.ax.plot([], [], color=colorRam)
-        yTicks = [0, 25, 50, 75, 100]
-
-        # legend y label
-        p_legend, etiquetas = [], ["Cpu %", "Ram %"]
-        p_legend.append(mpatches.Patch(color=colorCpu, label=etiquetas[0]))
-        p_legend.append(mpatches.Patch(color=colorRam, label=etiquetas[1]))
-
-        self.ax.set_ylim(0, 100)
-
-        self.ax.set_xlim(0, DataHub.max_points)
-        self.ax.set_xlabel("Tiempo (últimos segundos)", fontsize=7, color=ColorAx)
-        self.ax.set_ylabel("Uso (%)", fontsize=7, color=ColorAy)
-        self.ax.grid(True, color=ColorAy, linewidth=0.1)
-        self.ax.spines[["top", "right"]].set_visible(False)
-
-        plt.setp(self.ax.get_xticklabels(), ha="right", fontsize=6, color=ColorAx)
-        plt.setp(self.ax.get_yticklabels(), ha="right", fontsize=6, color=ColorAy)
-        plt.yticks(yTicks)
-
-        self.fg.legend(loc="upper right", handles=p_legend, fontsize=6)
-        self.fg.suptitle("Monitor de CPU y Memoria", fontsize="medium", color=ColorTt)
-
-        # toma series de datos desde DataHub - OPTIMIZADO
-        def update(frame):
-            try:
-                # Verificar que los datos existen y tienen CpuLock
-                if not hasattr(DataHub, "CpuLock") or DataHub.CpuLock is None:
-                    return line_cpu, line_mem
-
-                # Verificar que hay datos
-                if not DataHub.DCpu or not DataHub.DMem:
-                    return line_cpu, line_mem
-
-                with DataHub.CpuLock:
-                    x = list(range(len(DataHub.DCpu)))
-                    line_cpu.set_data(x, DataHub.DCpu)
-                    line_mem.set_data(x, DataHub.DMem)
-
-                    # Actualizar límites solo si cambió el tamaño
-                    max_x = max(len(x), DataHub.max_points if DataHub.max_points > 0 else 60)
-                    self.ax.set_xlim(0, max_x)
-
-                return line_cpu, line_mem
-
-            except Exception as e:
-                # Silenciar errores para no interrumpir la animación
-                return line_cpu, line_mem
-
-        # OPTIMIZACIÓN: Intervalo más largo para reducir consumo de CPU
-        # Cambiado de interval * 3000 (3 segundos) a 10 segundos
-        interval_optimizado = 15000  # 10 segundos (antes era ~3 segundos)
-
-        ani = animation.FuncAnimation(
-            self.fg,
-            update,
-            interval=interval_optimizado,  # Actualiza cada 10 segundos
-            blit=True,
-            cache_frame_data=False,
-            save_count=0,  # No guardar frames en caché (ahorro de memoria)
-        )
-
-        # Guardar referencia para evitar que se recolecte por garbage collector
-        self.monitor_animation = ani
-
-        self.rv.draw()
 
     def _modificar_parametros_modelo(self, tipo_modelo="sell"):
         def guardar():

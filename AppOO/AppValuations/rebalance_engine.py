@@ -490,55 +490,6 @@ class MetodoEngine:
 
         return modo, block
 
-    def monto_a_cantidad(self, symbol: str, monto: float, allow_fraction: bool = True) -> float:
-        """
-        Convierte monto en cantidad usando el bloque activo
-        (_get_active_block) como fuente única de verdad.
-        """
-        if monto <= 0:
-            return 0.0
-
-        info_symbol = self.info.get(symbol)
-        if not info_symbol:
-            return 0.0
-
-        modo, block = self._get_active_block(info_symbol)
-        if not isinstance(block, dict):
-            return 0.0
-
-        # ---- precio desde websocket ----
-        websocket = block.get("websocket", {})
-        try:
-            precio = float(websocket.get("last"))
-            if precio <= 0:
-                return 0.0
-        except (TypeError, ValueError):
-            return 0.0
-
-        cantidad_teorica = monto / precio
-
-        vehiculo = block.get("vehiculo", "").lower()
-
-        # ---- STOCK / ETF → enteros ----
-        if vehiculo in ("stock", "etf"):
-            return float(math.floor(cantidad_teorica))
-
-        # ---- CRYPTO → fraccionable por stepSize ----
-        if vehiculo == "crypto" and allow_fraction:
-            lot = block.get("lotSize", {})
-            try:
-                step = float(lot.get("stepSize", 1))
-                if step <= 0:
-                    step = 1
-            except (TypeError, ValueError):
-                step = 1
-
-            cantidad = math.floor(cantidad_teorica / step) * step
-            return round(cantidad, 8)
-
-        return 0.0
-
-
 # =========================
 # Rebalance Engine
 # =========================

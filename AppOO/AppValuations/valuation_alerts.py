@@ -320,40 +320,6 @@ def generate_alerts(ttm: dict, vals: dict, reit_metrics: dict, dividend_analysis
     return alerts
 
 
-def format_alerts_text(alerts: dict) -> str:
-    """
-    Formatea alertas para output legible
-    """
-    output = []
-
-    if alerts["critical"]:
-        output.append("\n🚨 ALERTAS CRÍTICAS:")
-        output.append("-" * 70)
-        for alert in alerts["critical"]:
-            output.append(f"  {alert['message']}")
-            if "recommendation" in alert:
-                output.append(f"    💡 {alert['recommendation']}")
-
-    if alerts["warnings"]:
-        output.append("\n⚠️  ADVERTENCIAS:")
-        output.append("-" * 70)
-        for alert in alerts["warnings"]:
-            output.append(f"  {alert['message']}")
-            if "recommendation" in alert:
-                output.append(f"    💡 {alert['recommendation']}")
-
-    if alerts["info"]:
-        output.append("\n✅ PUNTOS POSITIVOS:")
-        output.append("-" * 70)
-        for alert in alerts["info"]:
-            output.append(f"  {alert['message']}")
-
-    if not (alerts["critical"] or alerts["warnings"] or alerts["info"]):
-        output.append("\n✅ No se detectaron alertas significativas")
-
-    return "\n".join(output)
-
-
 def get_overall_risk_level(alerts: dict) -> dict:
     """
     Calcula nivel de riesgo general

@@ -143,66 +143,6 @@ def analyze_dividend_history(ticker, years=10, display_log=False):
 
 
 # -----------------------------------------------------
-# ✅ Compara histórico de dividendos de múltiples tickers
-# -----------------------------------------------------
-def compare_tickers(tickers, years=10, display_log=False):
-    """
-    Compara histórico de dividendos de múltiples tickers
-    """
-    if display_log:
-        print("\n" + "=" * 70)
-        print("📊 COMPARACIÓN DE CRECIMIENTO DE DIVIDENDOS")
-        print("=" * 70)
-
-    results = []
-
-    for ticker in tickers:
-        result = analyze_dividend_history(ticker, years)
-        if result:
-            results.append(result)
-
-    # Tabla comparativa
-    if results:
-        if display_log:
-            print("\n" + "=" * 70)
-            print("📋 RESUMEN COMPARATIVO:")
-            print("=" * 70)
-            print(f"{'Ticker':<10} {'CAGR':<10} {'Div Actual':<15} {'Recomendación DDM':<20}")
-            print("-" * 70)
-
-        for r in results:
-            cagr_pct = r["cagr"] * 100
-            if r["cagr"] < 0.03:
-                rec = "2-3% (conservador)"
-            elif r["cagr"] < 0.06:
-                rec = "3-5% (moderado)"
-            else:
-                rec = "5-7% (optimista)"
-
-            if display_log:
-                print(f"{r['ticker']:<10} {cagr_pct:>6.2f}%    ${r['end_dividend']:<12.4f}  {rec:<20}")
-
-    return results
-
-
-# -----------------------------------------------------
-# ✅ coordindador de analisis de dividendos
-# -----------------------------------------------------
-def Analyze_options(ticker=None, years=10, _input_mode=False):
-
-    # Si pasan ticker como argumento
-    if len(ticker) == 1:
-        ticker = ticker.upper()
-        results = analyze_dividend_history(ticker, years=10)
-    else:
-        # input("📊 Ingrese tickers separados por coma (ej: KHC,HASI,O): ")
-        tickers = [t.strip() for t in ticker.split(",")]
-        results = compare_tickers(tickers, years=10)
-
-    return results
-
-
-# -----------------------------------------------------
 # ✅ FIX: Obtener valor del fact (múltiples métodos)
 # -----------------------------------------------------
 def get_fact_value(fact):
@@ -587,18 +527,6 @@ def calculate_ttm_sum(facts, contexts, prefer="duration"):
 
     # Si no hay ni trimestres ni años válidos, retornar None
     return None
-
-
-# -----------------------------------------------------
-# Interfaz simple para el motor: get_fact()
-# -----------------------------------------------------
-def get_fact(filing, name, prefer="duration"):
-    """
-    name = "us-gaap:NetIncomeLoss"
-    prefer = "duration" | "instant"
-    """
-    facts = filing.get_facts(name)
-    return select_best_fact(facts, filing.contexts, prefer)
 
 
 # -----------------------------------------------------

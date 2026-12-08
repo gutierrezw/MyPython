@@ -104,7 +104,6 @@ from matplotlib import pyplot as plt
 from matplotlib import dates as mdates
 from matplotlib import patches as mpatches
 from matplotlib.projections import PolarAxes
-import matplotlib.animation as animation
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from mpl_toolkits.axisartist.grid_finder import DictFormatter, FixedLocator, MaxNLocator
 from matplotlib.dates import (
