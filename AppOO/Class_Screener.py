@@ -3129,23 +3129,19 @@ _EXCLUIDOS_DIAS = 30
 
 
 def _nasdaq_fetch():
-    """Filas del screener de NASDAQ y el total que declara: está completa si trae tantas filas como el total."""
+    """Filas del screener de NASDAQ y el total que declara: está completa si trae tantas filas como el total.
+    Las filas salen de `download=true`, la única consulta que trae sector e industria: la tabla paginada los devuelve
+    vacíos y `_is_dividend_candidate` solo veía el nombre (BACKLOG 110). La descarga no declara el total, que sale de
+    una consulta de una fila."""
     ua = UserAgent()
     headers = {"User-Agent": ua.random, "Accept": "application/json"}
-    base_url = "https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=5000"
-    rows, offset, total = [], 0, 0
-    while True:
-        resp = requests.get(f"{base_url}&offset={offset}", headers=headers, timeout=30)
-        resp.raise_for_status()
-        data = resp.json().get("data", {})
-        table = data.get("table") or data
-        page = table.get("rows") or []
-        rows.extend(page)
-        total = int(data.get("totalrecords") or 0)
-        offset += len(page)
-        if not page or offset >= total:
-            break
-    return rows, total
+    base_url = "https://api.nasdaq.com/api/screener/stocks"
+    resp = requests.get(f"{base_url}?tableonly=true&limit=1&offset=0", headers=headers, timeout=30)
+    resp.raise_for_status()
+    total = int(resp.json().get("data", {}).get("totalrecords") or 0)
+    resp = requests.get(f"{base_url}?download=true", headers=headers, timeout=60)
+    resp.raise_for_status()
+    return resp.json().get("data", {}).get("rows") or [], total
 
 
 def _sec_tickers():
