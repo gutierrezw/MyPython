@@ -2551,11 +2551,12 @@ def chart_margen_neto(fg=None, df=None, parm=None):
 
 
 # grafica performan traza plan
-def chart_trazaplan(fg=None, traza=None, cchart=None):
+def chart_trazaplan(fg=None, traza=None, cchart=None, mercado=None):
     """
     @param fg: figura cava sobre la se hará el plot
     @param traza:  dict de unload trazaplan
     @param cchart:
+    @param mercado: {meta: navcierre} valor a mercado de cada paso; la meta sin dato queda como hueco en la línea
     @return:  Chat de capital invertido vs plan trazado."""
 
     fg.clear()
@@ -2567,7 +2568,7 @@ def chart_trazaplan(fg=None, traza=None, cchart=None):
 
     if traza:
 
-        meta, tinv, tvis, efec, tdiv = [], [], [], [], []
+        meta, tinv, tvis, efec, tdiv, tmer = [], [], [], [], [], []
         for key in traza:
             # Omitir meta 0 (año de inicio) para alinear años con el gráfico de Ingresos/Costos
             if key["tinversion"] and key["meta"] != 0:
@@ -2576,6 +2577,7 @@ def chart_trazaplan(fg=None, traza=None, cchart=None):
                 tinv.append(float(key["tinversion"]))
                 tvis.append(key["vision"])
                 tdiv.append(key["trendimiento"])
+                tmer.append((mercado or {}).get(key["meta"], np.nan))
 
         # imax = float(imax) * 1.05
         ddato = {"Alcanzado": tinv, "Rendimiento": tdiv}
@@ -2636,6 +2638,11 @@ def chart_trazaplan(fg=None, traza=None, cchart=None):
             if keys == "Rendimiento":
                 av.bar(x + offset, measurement, width / 2, color=col_rendimiento, alpha=0.9)
                 p_legend.append(mpatches.Patch(color=col_rendimiento, label=keys))
+
+        # valor a mercado sobre las barras de Alcanzado: la distancia entre las dos es la brecha
+        if mercado:
+            ax.plot(x + width, tmer, marker="o", markersize=2, linewidth=1, color=cchart["plot2"])
+            p_legend.append(mpatches.Patch(color=cchart["plot2"], label="A mercado"))
 
         fg.legend(loc="outside upper right", handles=p_legend, fontsize=5)
         fg.suptitle(titulo, fontsize="smaller", color=cchart["titulo"])

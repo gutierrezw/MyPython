@@ -248,6 +248,8 @@ class GestionInversion(tk.Frame):
             "extracto",
             "vision",
             "capital",
+            "mercado",
+            "brecha",
             "dividendos",
             "efectividad",
             "status",
@@ -258,18 +260,22 @@ class GestionInversion(tk.Frame):
         self.tree_plan.heading("extracto", text="Extracto", anchor=tk.E)
         self.tree_plan.heading("vision", text="Visión", anchor=tk.E)
         self.tree_plan.heading("capital", text="Capital Inv.", anchor=tk.E)
+        self.tree_plan.heading("mercado", text="A mercado", anchor=tk.E)
+        self.tree_plan.heading("brecha", text="Brecha", anchor=tk.E)
         self.tree_plan.heading("dividendos", text="Div/año", anchor=tk.E)
         self.tree_plan.heading("efectividad", text="Efectividad", anchor=tk.E)
         self.tree_plan.heading("status", text="Estatus", anchor=tk.W)
         self.tree_plan.heading("recompensa", text="Recompensa", anchor=tk.W)
-        self.tree_plan.column("meta", width=80, anchor=tk.E)
-        self.tree_plan.column("extracto", width=80, anchor=tk.E)
-        self.tree_plan.column("vision", width=90, anchor=tk.E)
-        self.tree_plan.column("capital", width=90, anchor=tk.E)
-        self.tree_plan.column("dividendos", width=90, anchor=tk.E)
+        self.tree_plan.column("meta", width=55, anchor=tk.E)
+        self.tree_plan.column("extracto", width=70, anchor=tk.E)
+        self.tree_plan.column("vision", width=85, anchor=tk.E)
+        self.tree_plan.column("capital", width=95, anchor=tk.E)
+        self.tree_plan.column("mercado", width=75, anchor=tk.E)
+        self.tree_plan.column("brecha", width=55, anchor=tk.E)
+        self.tree_plan.column("dividendos", width=65, anchor=tk.E)
         self.tree_plan.column("efectividad", width=90, anchor=tk.E)
-        self.tree_plan.column("status", width=100, anchor=tk.W)
-        self.tree_plan.column("recompensa", width=130, anchor=tk.W)
+        self.tree_plan.column("status", width=75, anchor=tk.W)
+        self.tree_plan.column("recompensa", width=85, anchor=tk.W)
         self.tree_plan.grid(row=1, column=0, padx=2, pady=1)
 
         # Accesos MySql ----------------------------------------------------------------------------------------------
@@ -834,14 +840,32 @@ class GestionInversion(tk.Frame):
             self.mpl[5][2].config(text=s_actual.rjust(13))
 
             if traz:
+                # valor a mercado de cada paso: el navcierre del mes de cierre sumado en todas las cuentas, la
+                # misma suma que update_plan() escribe en tinversion. El paso en Ejecucion todavía no tiene
+                # extracto de cierre y lleva el último mes, igual que su tinversion. Un 0 es falta de dato, no
+                # pérdida total: queda fuera y se muestra S/D
+                extractos = self.PlaInversion.select_extracto(extract="sum*") or []
+                nav_mes = {e["extracto"]: e["navcierre"] for e in extractos}
+                mercado = {}
+                for tkey in traz:
+                    if tkey["status"] == "Ejecucion" and extractos:
+                        nav = extractos[0]["navcierre"]
+                    else:
+                        nav = nav_mes.get(tkey["extracto"])
+                    if nav and nav > 0:
+                        mercado[tkey["meta"]] = float(nav)
+
                 self.tree_plan.delete(*self.tree_plan.get_children())
                 for tkey in traz:
                     vision = "{:>,.0f}".format(tkey["vision"] or 0)
-                    cap = div = efe = sta = rec = ""
+                    cap = mrc = bre = div = efe = sta = rec = ""
                     # tinversion, no costobase: costobase solo se escribe en 0 al insertar la fila
                     # y nada la actualiza — el paso en Ejecucion quedaba en blanco todo el año fiscal
                     if tkey["tinversion"] is not None and tkey["tinversion"] > 0:
                         cap = "{:>,.1f}".format(tkey["tinversion"] or 0)
+                        nav = mercado.get(tkey["meta"])
+                        mrc = "{:>,.1f}".format(nav) if nav else "S/D"
+                        bre = "{:>+.1%}".format(nav / tkey["tinversion"] - 1) if nav else "S/D"
                         div = "{:>,.1f}".format(tkey["dividendo"] or 0)
                         efe = "{:>+.1%}".format(tkey["efectividad"] or 0)
                         sta = tkey["status"] or ""
@@ -854,6 +878,8 @@ class GestionInversion(tk.Frame):
                             "{:%Y-%b}".format(tkey["extracto"] or datetime.now().date()),
                             vision,
                             cap,
+                            mrc,
+                            bre,
                             div,
                             efe,
                             sta,
@@ -862,7 +888,7 @@ class GestionInversion(tk.Frame):
                     )
 
                 # redibuja gráfico de plan trazado Neto
-                chart_trazaplan(fg=self.fg0, traza=traz, cchart=self.colors["cchart"])
+                chart_trazaplan(fg=self.fg0, traza=traz, cchart=self.colors["cchart"], mercado=mercado)
                 self.cv0.draw()
 
     def _make_editable_list(self, parent, grid_row, items, cols, max_filas=10, col_span=2):
