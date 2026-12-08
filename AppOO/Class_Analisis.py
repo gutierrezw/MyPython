@@ -1787,30 +1787,17 @@ class AnalisisCrypto(AnalisisBase):
         self.refresh_habilitado = True
 
     def _calcular_beta_portfolio(self, df_hist):
-        """Beta portfolio Crypto vs BTC usando la misma data histórica ya descargada."""
+        """Beta portfolio Crypto vs BTC con los cierres ya bajados para el grafico: ServiciosCrypto.beta_cartera."""
         try:
             from Class_customer import DataHub  # import diferido — evita ciclo
+            from Class_ServiciosCrypto import ServiciosCrypto  # import diferido — evita ciclo con Modulos_python chain
 
-            if df_hist.empty or self.df_lotes.empty:
+            if df_hist.empty:
                 return
-            pivot = df_hist.pivot(index="fecha", columns="fondo", values="valorActual").dropna(how="all")
-            returns = pivot.pct_change().dropna()
-            if returns.empty or len(returns) < 10:
-                return
-            btc_col = next((c for c in returns.columns if "BTC" in c.upper()), None)
-            market_ret = returns[btc_col] if btc_col else returns.mean(axis=1)
-            market_var = market_ret.var()
-            if market_var == 0:
-                return
-            beta_map = {col: returns[col].cov(market_ret) / market_var for col in returns.columns}
-            total_val = self.df_lotes["valor_actual"].sum()
-            if total_val <= 0:
-                return
-            beta_port = sum(
-                (row["valor_actual"] / total_val) * beta_map.get(row["symbol"], 1.5)
-                for _, row in self.df_lotes.iterrows()
-            )
-            DataHub.manager_GyP["Crypto"]["BetaPortfolio"] = round(max(beta_port, 0.1), 3)
+            cierres = df_hist.pivot(index="fecha", columns="fondo", values="valorActual")
+            beta = ServiciosCrypto().beta_cartera(cierres)["beta"]
+            if beta is not None:
+                DataHub.manager_GyP["Crypto"]["BetaPortfolio"] = beta
         except Exception as e:
             _logger.error(f"_calcular_beta_portfolio(): {e}")
 
@@ -1847,22 +1834,14 @@ class AnalisisCrypto(AnalisisBase):
         self._entry_mrg.config(state="readonly", fg=mrs["color"])
 
     def _fetch_historico_yfinance(self):
-        """Override: convierte BTCUSDT→BTC-USD para yfinance y descarga 6 meses."""
+        """Override: 6 meses de cierres de Yahoo de los pares en cartera (ServiciosCrypto.cierres_yahoo)."""
         try:
-            positions = [p for p in self._positions if float(p.get("position", 0)) > 0]
-            if not positions:
+            from Class_ServiciosCrypto import ServiciosCrypto  # import diferido — evita ciclo con Modulos_python chain
+
+            pares = [p["ticket"] for p in self._positions if float(p.get("position", 0)) > 0]
+            close = ServiciosCrypto.cierres_yahoo(pares)
+            if close.empty:
                 return pd.DataFrame()
-            orig_names = [p["ticket"] for p in positions]
-            yf_names = [s[:-4] + "-USD" if s.endswith("USDT") else s for s in orig_names]
-            name_map = dict(zip(yf_names, orig_names))
-            raw = yf.download(yf_names, period="6mo", auto_adjust=True, progress=False)
-            if raw.empty:
-                return pd.DataFrame()
-            close = (
-                raw[["Close"]].rename(columns={"Close": orig_names[0]})
-                if len(yf_names) == 1
-                else raw["Close"].rename(columns=name_map)
-            )
             df = close.reset_index().melt(id_vars="Date", var_name="fondo", value_name="valorActual")
             df = df.rename(columns={"Date": "fecha"})
             return df.dropna(subset=["valorActual"])
@@ -2945,7 +2924,6 @@ class AnalisisStock(AnalisisBase):
                     "valor_actual": 0,
                     "ganancia_abs": 0,
                     "ganancia_pct": 0,
-                    "beta": 1.0,
                 }
 
                 if precio_actual > 0:
@@ -2955,22 +2933,6 @@ class AnalisisStock(AnalisisBase):
                         lote["ganancia_pct"] = ((lote["valor_actual"] / costo_base) - 1) * 100
 
                 lotes.append(lote)
-
-            # Enriquecer con beta desde tabla market — una sola consulta bulk
-            if lotes and self.account:
-                market = MarketScreen()
-                result = market.select(account=self.account, tipo="Dividends")
-                if result:
-                    rows, ix = result
-                    if rows and ix:
-                        beta_map = {dict(zip(ix, row))["symbol"]: dict(zip(ix, row)).get("beta") for row in rows}
-                        for lote in lotes:
-                            beta_val = beta_map.get(lote["symbol"])
-                            if beta_val is not None:
-                                try:
-                                    lote["beta"] = float(beta_val)
-                                except (TypeError, ValueError):
-                                    pass
 
             self.df_lotes = pd.DataFrame(lotes)
             return len(self.df_lotes)
@@ -3014,13 +2976,10 @@ class AnalisisStock(AnalisisBase):
         gross_pos = float(base.get("stockmarketvalue") or 0) or total_valor
         leverage = gross_pos / netliq
 
-        total_w = self.df_lotes["valor_actual"].sum()
-        if total_w > 0 and "beta" in self.df_lotes.columns:
-            beta_port = float((self.df_lotes["valor_actual"] * self.df_lotes["beta"]).sum() / total_w)
-        else:
-            beta_port = 1.0
-        beta_port = max(beta_port, 0.1)
-        DataHub.manager_GyP["Stock"]["BetaPortfolio"] = round(beta_port, 3)
+        beta_port = MarketScreen().beta_cartera(self.account)["beta"]
+        if beta_port is None:
+            beta_port = DataHub.manager_GyP["Stock"].get("BetaPortfolio", 1.0)
+        DataHub.manager_GyP["Stock"]["BetaPortfolio"] = beta_port
 
         risk_real = leverage * beta_port
         cash_balance = float(base.get("cashbalance") or 0)

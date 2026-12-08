@@ -3,7 +3,7 @@ Class_AgentManager.py - Administrador de agentes síncronos
 Dominios: Stock | Crypto | IA | Infra
 """
 
-from Modulos_python import logging, json, datetime, timedelta, yf, requests, textwrap, Path, ntplib
+from Modulos_python import logging, json, datetime, timedelta, requests, textwrap, Path, ntplib
 from Modulos_Utilitarios import (
     wait_rate,
     read_json_tmp,
@@ -290,31 +290,14 @@ class AgentManager:
         except Exception as e:
             self._log_infra.error(f"Agente_MetricasCodigo(): {e}")
 
-    @wait_rate(3600, persist=True)
+    # sin persist a proposito: el β vive solo en memoria (DataHub), asi que cada arranque lo recalcula
+    @wait_rate(3600)
     def Agente_StockBeta(self):
         try:
-            positions = [p for p in DataHub.manager_positions.get("Stock", []) if float(p.get("mktvalue", 0)) > 0]
-            if not positions:
-                return
-            result = MarketScreen().select_all(account=self.account)
-            if not result:
-                return
-            rows, ix = result
-            if not rows or not ix:
-                return
-            beta_map = {dict(zip(ix, row))["symbol"]: dict(zip(ix, row)).get("beta") for row in rows}
-            total_val = beta_sum = 0.0
-            for p in positions:
-                val = float(p.get("mktvalue", 0))
-                try:
-                    beta = float(beta_map.get(p.get("ticket", "")) or 1.0)
-                except (TypeError, ValueError):
-                    beta = 1.0
-                beta_sum += val * beta
-                total_val += val
-            beta_port = round(max(beta_sum / total_val, 0.1), 3) if total_val > 0 else 1.0
-            DataHub.manager_GyP["Stock"]["BetaPortfolio"] = beta_port
-            self._log_institucion.warning(f"StockBeta: β={beta_port:.3f}  ({len(positions)} posiciones)")
+            result = MarketScreen().beta_cartera(self.account)
+            if result["beta"] is not None:
+                DataHub.manager_GyP["Stock"]["BetaPortfolio"] = result["beta"]
+            self._log_institucion.warning(f"StockBeta: {result}")
         except Exception as e:
             self._log_institucion.error(f"Agente_StockBeta(): {e}")
 
@@ -463,42 +446,14 @@ class AgentManager:
         except Exception as e:
             self._log_crypto.error(f"Agente_CryptoPositioning(): {e}")
 
-    @wait_rate(21600)
+    # sin persist a proposito: el β vive solo en memoria (DataHub), asi que cada arranque lo recalcula
+    @wait_rate(21600, desc="Beta Crypto vs BTC para el %Mrg/Risk del panel (6h)", nivel=1)
     def Agente_CryptoBeta(self):
         try:
-            positions = [p for p in DataHub.manager_positions.get("Crypto", []) if float(p.get("position", 0)) > 0]
-            if not positions:
-                return
-            orig_names = [p["ticket"] for p in positions]
-            yf_names = [s[:-4] + "-USD" if s.endswith("USDT") else s for s in orig_names]
-            name_map = dict(zip(yf_names, orig_names))
-            raw = yf.download(yf_names, period="6mo", auto_adjust=True, progress=False)
-            if raw.empty:
-                return
-            close = (
-                raw[["Close"]].rename(columns={"Close": orig_names[0]})
-                if len(yf_names) == 1
-                else raw["Close"].rename(columns=name_map)
-            )
-            returns = close.pct_change().dropna()
-            if returns.empty or len(returns) < 10:
-                return
-            btc_col = next((c for c in returns.columns if "BTC" in c.upper()), None)
-            market_ret = returns[btc_col] if btc_col else returns.mean(axis=1)
-            market_var = market_ret.var()
-            if market_var == 0:
-                return
-            beta_map = {col: returns[col].cov(market_ret) / market_var for col in returns.columns}
-            total_val = sum(float(p.get("mktvalue", 0)) for p in positions)
-            if total_val <= 0:
-                return
-            beta_port = sum(
-                (float(p.get("mktvalue", 0)) / total_val) * beta_map.get(p["ticket"], 1.5) for p in positions
-            )
-            DataHub.manager_GyP["Crypto"]["BetaPortfolio"] = round(max(beta_port, 0.1), 3)
-            self._log_crypto.warning(
-                f"CryptoBeta: β={DataHub.manager_GyP['Crypto']['BetaPortfolio']:.3f}  ({len(positions)} posiciones)"
-            )
+            result = ServiciosCrypto().beta_cartera()
+            if result["beta"] is not None:
+                DataHub.manager_GyP["Crypto"]["BetaPortfolio"] = result["beta"]
+            self._log_crypto.warning(f"CryptoBeta: {result}")
         except Exception as e:
             self._log_crypto.error(f"Agente_CryptoBeta(): {e}")
 

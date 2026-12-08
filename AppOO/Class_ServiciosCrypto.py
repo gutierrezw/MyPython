@@ -14,7 +14,7 @@ from Class_DataFrame import get_yfinance
 from Modulos_Mysql import BDsystem
 from Mysql_Inversion import PlanInversion
 from Mysql_Market import MarketScreen
-from Modulos_python import timedelta
+from Modulos_python import pd, timedelta, yf
 
 
 class ServiciosCrypto:
@@ -409,6 +409,47 @@ class ServiciosCrypto:
         resultado.update(self._persiste_senal(account, divergencias))
         return resultado
 
+    def beta_cartera(self, cierres=None) -> dict:
+        """Beta de la cartera Crypto contra BTC, ponderado por valor de mercado: el β del %Mrg/Risk.
+
+        Unica fuente: la usan Agente_CryptoBeta, que alimenta el panel, y Analisis, que pasa los cierres que ya bajo
+        para el grafico. Pondera con inversion filtrada por la cuenta de la sesion.
+
+        Un par sin historia en Yahoo (POL, AIGENSYN, CHIP) no entra a los retornos y pondera con β 1,5. Hasta el
+        2026-12-07 el agente dejaba su columna vacia, el dropna de los retornos borraba todas las filas y el panel
+        quedaba con el 1,5 por defecto hasta que alguien abria Analisis.
+        """
+        account = self._client.sesion.get("idcuenta", "")
+        if not account:
+            return {"beta": None, "motivo": "sin_cuenta"}
+
+        cartera = PlanInversion().select_inversion(account=account, tipoin="Crypto", ticket="update") or []
+        valores = {
+            r["ticket"]: float(r.get("mrkprice") or 0) * float(r["position"])
+            for r in cartera if r.get("iactiva") == "Y" and float(r.get("position") or 0) > 0
+        }
+        total = sum(valores.values())
+        if total <= 0:
+            return {"beta": None, "motivo": "sin_posiciones"}
+
+        if cierres is None:
+            cierres = self.cierres_yahoo(list(valores))
+        cierres = cierres.dropna(axis=1, how="all")
+        sin_datos = sorted(set(valores) - set(cierres.columns))
+        retornos = cierres.pct_change().dropna()
+        if len(retornos) < 10:
+            return {"beta": None, "motivo": "historia_corta", "dias": len(retornos), "sin_datos": sin_datos}
+
+        btc = next((c for c in retornos.columns if "BTC" in c.upper()), None)
+        mercado = retornos[btc] if btc else retornos.mean(axis=1)
+        varianza = mercado.var()
+        if varianza == 0:
+            return {"beta": None, "motivo": "varianza_cero", "sin_datos": sin_datos}
+
+        betas = {c: retornos[c].cov(mercado) / varianza for c in retornos.columns}
+        beta = sum(valor / total * betas.get(ticket, 1.5) for ticket, valor in valores.items())
+        return {"beta": round(float(max(beta, 0.1)), 3), "pares": len(valores), "dias": len(retornos), "sin_datos": sin_datos}
+
     def _persiste_senal(self, account, divergencias):
         """Escribe consenso_tag / consenso_suma de los pares en market. Devuelve el conteo por tag.
 
@@ -514,3 +555,20 @@ class ServiciosCrypto:
         except Exception as e:
             self._logger.error(f"_usdt_free(): {e}")
         return 0.0
+
+    @staticmethod
+    def cierres_yahoo(pares):
+        """Cierres diarios de 6 meses de Yahoo, una columna por par (BTCUSDT se pide como BTC-USD).
+
+        Un par que Yahoo no cotiza llega como columna vacia y se descarta aca: quien calcule retornos no la ve.
+        """
+        yahoo = {p[:-4] + "-USD" if p.endswith("USDT") else p: p for p in pares}
+        if not yahoo:
+            return pd.DataFrame()
+        raw = yf.download(list(yahoo), period="6mo", auto_adjust=True, progress=False)
+        if raw.empty:
+            return pd.DataFrame()
+        close = raw["Close"]
+        if isinstance(close, pd.Series):
+            close = close.to_frame(name=next(iter(yahoo)))
+        return close.rename(columns=yahoo).dropna(axis=1, how="all")

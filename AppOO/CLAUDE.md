@@ -248,6 +248,11 @@ agrupados por dominio (`Stock`, `EDGAR`, `Institucion`…): al ver `Agente.EDGAR
 ### Lo que hace `wait_rate` automáticamente
 
 - `persist=True` → sobrevive reinicios: guarda el último run en `../tmp/agents_schedule.json`.
+- **Un agente cuyo resultado vive solo en memoria (`DataHub`) va sin `persist`:** con `persist` el reinicio respeta
+  el último run y el valor queda en su default hasta que vence el intervalo. Caso `Agente_CryptoBeta` (2026-12-07):
+  el panel mostraba el %Mrg/Risk con el β 1,5 por defecto hasta que alguien abría Análisis. `Agente_StockBeta` salió
+  de `persist` el mismo día. El β de cada cartera tiene un solo cálculo, que usan el agente y Análisis:
+  `ServiciosCrypto.beta_cartera()` y `MarketScreen.beta_cartera(account)`.
 - `desc` presente → se registra en `AGENTES_SCHEDULE` al importar el módulo. Sin `desc` no aparece en el panel de
   schedule.
 - Si el agente ya tiene entrada estática en `AGENTES_SCHEDULE` (`Modulos_Utilitarios.py`), esa entrada manda y la

@@ -82,18 +82,30 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
             _logger.error("select(): {}".format(error))
             return [], []
 
-    def select_all(self, account):
-        """Retorna todas las filas de market para la cuenta sin filtro de tipo."""
+    def beta_cartera(self, account) -> dict:
+        """Beta de la cartera Stock ponderado por valor de mercado: el β del %Mrg/Risk.
+        Unica fuente: la usan Agente_StockBeta, que alimenta el panel, y Analisis. Un simbolo sin fila en `market` o
+        sin beta pondera con 1,0. Hasta el 2026-12-07 el agente y Analisis lo calculaban cada uno con su consulta.
+        """
         conn = self._conectar(tabla="select.market")
         cursor = conn.cursor()
         try:
-            cursor.execute("SELECT * FROM market WHERE account = %s", (account,))
-            sql = cursor.fetchall()
-            ix = [c[0] for c in cursor.description]
-            return sql, ix
+            cursor.execute(
+                """SELECT I.mrkprice * I.position, M.beta FROM inversion I
+                   LEFT JOIN market M ON M.symbol = I.ticket AND M.account = I.useraccount
+                   WHERE I.useraccount = %s AND I.tipoinv = 'Stock' AND I.iactiva = 'Y' AND I.position > 0""",
+                (account,),
+            )
+            filas = cursor.fetchall()
         except (Exception, connect.Error) as e:
-            print(f"[MarketScreen.select_all]: {e}")
-            return [], []
+            _logger.error(f"beta_cartera(): {e}")
+            return {"beta": None, "motivo": "error_bd"}
+        total = sum(float(valor or 0) for valor, _ in filas)
+        if total <= 0:
+            return {"beta": None, "motivo": "sin_posiciones"}
+        sin_beta = sum(1 for _, beta in filas if beta is None)
+        beta = sum(float(valor or 0) / total * (1.0 if b is None else float(b)) for valor, b in filas)
+        return {"beta": round(max(beta, 0.1), 3), "posiciones": len(filas), "sin_beta": sin_beta}
 
     def load_booktrading_symbols(self, account: str) -> set:
         """Retorna set de símbolos con historial en booktrading para la cuenta (ex-cartera)."""
