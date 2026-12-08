@@ -3426,8 +3426,9 @@ def cleanup_market(account):
     - Elimina deslistados: fuera de una descarga COMPLETA de NASDAQ y sin cotización vigente en Yahoo (no devuelto,
       sin precio o sin operar hace más de 7 días). NASDAQ solo no alcanza: CFR cotiza y no figura.
       Antes de borrar lo confirma la historia de precios: el quote omite símbolos que operan (MERC, 2026-12-01).
-    - Elimina lo que _motivo_fuera_de_universo rechaza (preferentes, OTC, fondos cerrados, no maduros) y lo anota
-      para que sync_market no lo reinserte por _EXCLUIDOS_DIAS.
+    - Elimina lo que _motivo_fuera_de_universo rechaza (preferentes, OTC, ETF, fondos cerrados, no maduros) y lo
+      anota para que sync_market no lo reinserte por _EXCLUIDOS_DIAS.
+    - Devuelve el detalle por símbolo (deslistados, conservados, fuera_detalle), que el agente escribe en agentes.log.
     - Completa campos vacíos (country, shortName) con datos de Yahoo Fundamentals.
     - Batches que fallan (429 u otro error) se omiten sin eliminar nada; si no contesta ninguno, no sigue.
     Yahoo se consulta por la sesión de yfinance (YfData), que resuelve cookie y crumb. Hasta el 2026-12-01 pedía el
@@ -3700,7 +3701,8 @@ def cleanup_market(account):
     operan = _operan_en_historia(candidatos, control) if candidatos else set()
     if operan is None:
         _logger.warning("cleanup_market: la historia de precios no responde — no se elimina ningún deslistado")
-    eliminados = 0
+    deslistados = []
+    conservados = []
     renombrados = 0
     for sym in not_found:
         new_sym = None
@@ -3719,18 +3721,20 @@ def cleanup_market(account):
             existing[new_sym] = existing.pop(sym)
             renombrados += 1
         elif sym in candidatos and operan is not None and sym in operan:
+            conservados.append(sym)
             _logger.warning(f"cleanup_market: conservado {sym} — el quote no lo da vigente, pero operó esta semana")
         elif sym in candidatos and operan is not None:
             market.delete(symbol=sym, account=account)
             existing.pop(sym, None)
-            eliminados += 1
+            deslistados.append(sym)
             _logger.warning(f"cleanup_market: eliminado {sym} (deslistado)")
 
-    # ── Phase 3: Universo — preferentes, OTC, fondos cerrados y no maduros, salvo cartera ───────
+    # ── Phase 3: Universo — preferentes, OTC, ETF, fondos cerrados y no maduros, salvo cartera ───────
+    # Los fondos X fuera de cartera también salen (BACKLOG 119); los pares C son de la cuenta Crypto
     sec = _sec_tickers()
     fuera = {}
     for sym, d in list(existing.items()):
-        if d.get("encartera") == "Y" or d.get("categoriaActivo") in ("X", "C"):
+        if d.get("encartera") == "Y" or d.get("categoriaActivo") == "C":
             continue
         motivo = _motivo_fuera_de_universo(sym, sec)
         if motivo:
@@ -3754,12 +3758,16 @@ def cleanup_market(account):
         "total": len(all_symbols),
         "batches_ok": batches_ok,
         "quote_actualizados": quote_ok,
-        "eliminados": eliminados,
+        "eliminados": len(deslistados),
         "renombrados": renombrados,
         "preferreds_eliminados": preferreds_eliminados,
         "preferreds_huerfanos": preferreds_huerfanos,
         "fuera_de_universo": {m: list(fuera.values()).count(m) for m in set(fuera.values())},
         "fund_completados": fund_ok,
+        # El detalle por símbolo llega a agentes.log en la línea del agente: el logger Screener está en ERROR
+        "deslistados": deslistados,
+        "conservados": conservados,
+        "fuera_detalle": fuera,
     }
 
 

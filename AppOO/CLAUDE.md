@@ -148,7 +148,8 @@ entran preferentes, fondos cerrados, OTC ni ETF. Lo aplican dos caminos con la m
 - **A la entrada:** `sync_market` evalúa cada símbolo nuevo antes de insertarlo.
 - **A lo que ya está:** `cleanup_market`, que corre `Agente_CleanupMarket` (7 días, `ventana=(0, 6)`).
 
-**Nunca sale lo que tiene `encartera = 'Y'`.** La ex-cartera (`'N'`) sí queda sujeta a la regla.
+**Nunca sale lo que tiene `encartera = 'Y'`.** La ex-cartera (`'N'`) sí queda sujeta a la regla, y también los
+fondos `X` fuera de cartera: hasta el 2026-12-08 la limpieza los salteaba sin motivo (BACKLOG 119).
 
 | Motivo | Cómo se decide |
 |---|---|
@@ -179,7 +180,8 @@ entran preferentes, fondos cerrados, OTC ni ETF. Lo aplican dos caminos con la m
 - **SEC:** User-Agent genérico (`_SEC_HEADERS`) y 0,11 s entre llamadas, por debajo del límite de 10 por segundo.
   Si el padrón de la SEC no baja, `sync_market` no inserta nada esa corrida y `cleanup_market` no evalúa `otc` ni
   `fondo_cerrado`, que necesita el cik del padrón.
-- El conteo de cada corrida sale en la línea `CleanupMarket:` de `agentes.log`.
+- El conteo de cada corrida y el detalle por símbolo (`deslistados`, `conservados`, `fuera_detalle`) salen en la
+  línea `CleanupMarket:` de `agentes.log`. Las líneas por símbolo del logger `Screener` no llegan: está en ERROR.
 
 **`Agente_CleanupMarketNoScore` se borró el 2026-12-08 sin haber corrido nunca:** desde que nació (`edad5ed`,
 2026-08-02) no estaba en `register_threads()`. No es la causa de los 118 REIT que faltan en `market` (BACKLOG 110).
