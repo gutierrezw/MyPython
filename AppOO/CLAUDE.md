@@ -43,6 +43,11 @@ AppOO es una plataforma de automatización de inversiones con visión de evoluci
   propio). `inst_funds` (Yahoo) no se muestra en la UI: sus datos son inconsistentes.
 - **Las dos pantallas usan los mismos nombres de columna para los mismos conceptos.** Las columnas fijas del popup
   Señal son el `_FIXED_COLS` de `_show_institucionales_cartera`.
+- **`Val Div` es la valoración por dividendo** (`▲ +23%`, `▼`, `=`, `⚠`; vacío si no paga o la traza es corta). Va
+  después de `Div %` en el Screener y en Candidatos YouTube, y después de `Div` en Señal Stock. Un solo armado:
+  `literal_dividendo`, el mismo del título del gráfico de dividendos; el Screener y la Señal lo calculan al abrir
+  con `val_div_tag(row)`, sin pares, desde la fila de `market`. Detalle: `20-Proyecto/plan-valoracion.md`
+  § "El gráfico".
 
 ## Precio objetivo — fuente única
 

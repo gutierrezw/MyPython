@@ -6974,6 +6974,10 @@ class CustomTreeview:
         def ordenar_columnas(col_tree, col, reverse):
             def sort_key(val):
                 v = (val or "").strip()
+                # Val Div ("▲ +23%"): se ordena por el desvío, no por el símbolo
+                num = v.lstrip("▲▼=⚠ ")
+                if num != v and num.endswith("%"):
+                    v = num
                 if v.endswith("%"):
                     try:
                         return (0, float(v[:-1]))

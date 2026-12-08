@@ -173,6 +173,15 @@ def rotacion_tag(categoria, volume, market_cap, float_shares, shares_outstanding
     return "— BAJA"
 
 
+def val_div_tag(row):
+    """Literal Val Div de una fila de market (dict): la valoración por dividendo con la traza guardada y el precio de
+    la fila, sin pares ni descarga. La usan el Screener y la ventana Señal Stock. Vacío en fondos y pares cripto."""
+    if not row or row.get("categoriaActivo") in ("X", "C"):
+        return ""
+    v = valoracion(row)
+    return literal_dividendo(v["desvio"], v["trampa"])
+
+
 def bind_tv_web_menu(
     tree, win, colors=None, col_symbol="#1", get_url=None, on_analisis=None, extras=None, on_historia=None
 ):
@@ -458,6 +467,7 @@ class Screener(tk.Frame):
                 ("forwardEps", "Fwd EPS", 65, "e"),
                 ("dividendRate", "Div $", 65, "e"),
                 ("dividendYield", "Div %", 65, "e"),
+                ("valDiv", "Val Div", 70, "e"),
                 ("exDividendDate", "ExDiv", 75, "w"),
                 ("payoutRatio", "Payout", 65, "e"),
                 ("fiveYearAvgDividendYield", "5Y Yield", 65, "e"),
@@ -967,6 +977,7 @@ class Screener(tk.Frame):
         derivadas = {
             "encartera": lambda: _CART_NO_REINGRESO if _g("reingreso") == "N" else _texto(_g("encartera")),
             "rotacion": lambda: _rotacion(keys),
+            "valDiv": lambda: val_div_tag(dict(zip(ix, keys))),
             "_50d_vs_price": lambda: _sma_pct(_g("lastPrice"), _g("fiftyDayAverage")),
             "_200d_vs_price": lambda: _sma_pct(_g("lastPrice"), _g("twoHundredDayAverage")),
         }
@@ -2101,6 +2112,7 @@ class Screener(tk.Frame):
                     "values": (
                         sym,
                         categ,
+                        val_div_tag(ctx["valoracion"].get(sym)),
                         nombre,
                         f"{float(row['lastPrice']):.2f}" if row.get("lastPrice") else "",
                         inst_score_str,
@@ -2145,7 +2157,7 @@ class Screener(tk.Frame):
         )
         win.title("Señales — Stock en Cartera")
         win.configure(bg="black")
-        win.geometry(f"1200x530+{650}+{400}")
+        win.geometry(f"1265x530+{650}+{400}")
 
         hdr = tk.Label(
             win,
@@ -2156,10 +2168,11 @@ class Screener(tk.Frame):
         )
         hdr.pack(pady=(8, 4))
 
-        _FIXED_COLS = ("Symbol", "Div", "Nombre", "Last", "Inst Score", "Inst %", "13F Inst")
+        _FIXED_COLS = ("Symbol", "Div", "Val Div", "Nombre", "Last", "Inst Score", "Inst %", "13F Inst")
         _COL_DEFS = (
             ("Symbol", 65, "w"),
             ("Div", 38, "center"),
+            ("Val Div", 65, "e"),
             ("Nombre", 200, "w"),
             ("Last", 65, "e"),
             ("Inst Score", 75, "e"),
