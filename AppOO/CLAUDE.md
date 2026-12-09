@@ -470,6 +470,10 @@ Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
   (`purgar_desde(..., diaria=False)`) y la reescribe en la misma pasada. No borra sin el índice de referencia, y sin
   borrado no retrocede: `performa_inversion` no tiene clave única por fecha. Las diferencias de más de 30 días no se
   reconstruyen, por decisión del usuario (BACKLOG 115).
+- **En FCI el escritor no depende de que entre diaria.** `schedule_diaria_performace` lo llama cuando entran filas y
+  una vez por día por cuenta, como `schedule_diario` en Stock. Hasta el 2026-12-09 lo llamaba solo si el ciclo
+  insertaba filas, y la performa de BBVA quedó parada del 10-15 al 12-04 con la diaria al día. Los fallos de la
+  cadena del escritor loguean ERROR en `DiariaPerforma` y `Mysql`.
 - **Abierto:** el valor de un símbolo en cuarentena queda congelado mientras la cuarentena se renueve.
 - **Cerrado el 2026-12-07:** un símbolo en cuarentena el día de una venta ya no pierde su `gprealizadas`, porque
   `carry_forward` suma la ganancia y la comisión de los movimientos de cada fecha. Y la consulta de `diaria_app` ya

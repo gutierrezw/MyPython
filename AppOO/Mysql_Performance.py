@@ -158,8 +158,8 @@ class IPerformance(BDsystem):  # -----------------------------------------------
         @param values: de campos a actualizar en tabla performa_inversiones
         @return: insert de registros en performa_inversiones
         """
+        conn = self._conectar(tabla="insert.performa_inversion")
         try:
-            conn = self._conectar(tabla="insert.performa_inversion")
             cursor = conn.cursor()
             valuesins = list()
             qry = "INSERT INTO performa_inversion ("
@@ -178,7 +178,10 @@ class IPerformance(BDsystem):  # -----------------------------------------------
             cursor.close()
 
         except (Exception, EncodingWarning, connect.Error) as error:
-            print("[Mysql:: insert_performa_inversion()]: {}".format(error))
+            _logger.error(f"insert_performa_inversion(): {error}")
+        finally:
+            if conn:
+                conn.close()
 
     def select_diaria_performance(self, accion=None, account=None, date=None, symbol=None):
         """
@@ -238,7 +241,7 @@ class IPerformance(BDsystem):  # -----------------------------------------------
             return sql, ix
 
         except (Exception, EncodingWarning, connect.Error) as error:
-            print("[Mysql:: select_diaria_performance]: {}".format(error))
+            _logger.error(f"select_diaria_performance(): {error}")
 
     def insert_diaria_performance(self, values=None, symbol="SPX"):
         """@param values:   lista de valores de campos a insertar
@@ -269,6 +272,7 @@ class IPerformance(BDsystem):  # -----------------------------------------------
         finally:
             conn.commit()
             cursor.close()
+            conn.close()
 
     def purgar_desde(self, account, vehiculo, desde, diaria=True):
         """Elimina registros de diaria_performance y performa_inversion a partir de una fecha.

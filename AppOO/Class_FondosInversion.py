@@ -214,6 +214,8 @@ class ArsFondosInversion(tk.Frame):
         self.counter = 1
 
         self.account_fci = [self.account_bbva, self.account_sant]
+        # último día en que corrió el escritor de performa por cuenta — ver schedule_diaria_performace
+        self._performa_dia = {}
         self.get_tasa_cambio_USDT()
 
         # carga y actualiza panel treeview ------------------------------------------------------------------------
@@ -958,8 +960,13 @@ class ArsFondosInversion(tk.Frame):
             t_wait, update = DataHub.last_process[self.vehiculo], False
             update = diaria_book_performance(account=account, vehiculo=self.vehiculo, proces=t_wait)
 
-            if update:
+            # el escritor no depende de que hoy entren filas: si la diaria falla a mitad o entra por otro camino, la
+            # performa igual se pone al día (BBVA quedó parada del 10-15 al 12-04). Una vez por día por cuenta,
+            # porque sin filas nuevas el ciclo se repite cada 90 s y cada pasada baja el índice de Yahoo
+            hoy = datetime.now().date()
+            if update or self._performa_dia.get(account) != hoy:
                 proceso_update_performance(account=account, vehiculo=self.vehiculo)
+                self._performa_dia[account] = hoy
 
         return update
 

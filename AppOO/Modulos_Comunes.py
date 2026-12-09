@@ -9,7 +9,7 @@ from Modulos_Utilitarios import (
     define_FileCache,
     read_json_tmp,
 )
-from Modulos_python import datetime, date, pd, timedelta, os, csv, traceback, logging, time, brentq
+from Modulos_python import datetime, date, pd, timedelta, csv, logging, time, brentq
 
 _logger = logging.getLogger("ClassMyOrders")
 _log_diaria_performa = logging.getLogger("DiariaPerforma")
@@ -715,7 +715,7 @@ def crea_dataframe_index(vehiculo=None, desde=None):
 
         return indice, index_ref, rtn_index
     except Exception as error:
-        print(f"[crea_dataframe_index({vehiculo})]: {error}")
+        _log_diaria_performa.error(f"crea_dataframe_index({vehiculo}): {error}")
 
 
 # modulo para crear dataframe de tabla
@@ -759,8 +759,8 @@ def crea_dataframe_diaria(diaria=None, ix=None):
 
         return pdatos
     except Exception as error:
-        print("[Error:: procesar_df_book()]: {}".format(error))
-        return pd.Dataframe()
+        _log_diaria_performa.error(f"crea_dataframe_diaria(): {error}")
+        return pd.DataFrame()
 
 
 # módulo para crear performance del vehiculo a partir de la diaria
@@ -831,7 +831,7 @@ def crea_dataframe_performa_Index(account=None, vehiculo=None, display=True, dia
         return c_pdatos
 
     except (Exception, ValueError, EncodingWarning) as e:
-        print(f"crea_dataframe_performa_Index({vehiculo}): error: {e}")
+        _log_diaria_performa.error(f"crea_dataframe_performa_Index({vehiculo}): {e}")
 
 
 def calcular_tir(account=None, vehiculo=None):
@@ -942,6 +942,9 @@ def proceso_update_performance(account=None, vehiculo=None):
             )
 
             if df_performa is None:
+                _log_diaria_performa.error(
+                    f"proceso_update_performance({account}, {vehiculo}): no se armó la performa, no se escribe nada"
+                )
                 return
 
             symbol, rtn_index, cum_index, index_ref = vehiculo_parm(vehiculo=vehiculo)
