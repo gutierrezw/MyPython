@@ -25,7 +25,6 @@ from Modulos_python import (
 
     schedule,
     os,
-    subprocess,
     csv,
     ast,
     json,
@@ -43,7 +42,6 @@ from Modulos_Utilitarios import (
     margin_risk_status,
     sort_positions,
     convierte_ticket_crypto,
-    is_magnitud,
     currency,
     porcentaje,
     vehiculo_parm,
@@ -162,7 +160,7 @@ class DataHub:
     Las variables configurables se cargan desde la base de datos (sesión DataHub).
     Estructura organizada en 4 grupos:
     1. Colores (bgcolor, cgcolor, cchart)
-    2. Monitor CPU/Memoria (display, max_points, interval, CpuLock)
+    2. Monitor CPU/Memoria (display, max_points, interval)
     3. Parámetros de Trading (MinProfit, Toleranciasell, MaxRoi, InicioInversior, ib_gateway_host, ib_gateway_port)
     4. Estructuras runtime (no configurables - se inicializan en código)
     """
@@ -199,12 +197,9 @@ class DataHub:
     # ========================================================================================================
     # GRUPO 2: MONITOREO DE CPU Y MEMORIA (Cargable desde DB)
     # ========================================================================================================
-    DCpu = []
-    DMem = []
     display = envs_config["display"] or None
     max_points = envs_config["max_points"] or 40
     interval = envs_config["interval"] or 1
-    CpuLock = envs_config["CpuLock"] or None
 
     # ========================================================================================================
     # GRUPO 3: PARÁMETROS DE TRADING (Cargable desde DB)
@@ -323,28 +318,11 @@ class DataHub:
     WsStock = None  # MyWebsocket activo para IB — actualizado por run_stock.websocket_stream
     ws_stock_connected = False  # True mientras websocket_loop() está corriendo
     ws_stock_iter = 0  # iteraStream actual (>2 = ha reconectado al menos una vez)
-    yf_rate_limit_until = None  # timestamp hasta cuando Yahoo Finance está bloqueado (set al detectar 429)
     info = {
         "TimeDataHub": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
     # Set para modelos IA
-    JsonMSell = [
-        "roi",
-        "Nro_lotes",
-        "cantidad_sell",
-        "price_market",
-        "costo_acumulado",
-        "costo_base",
-        "position",
-        "Disponible",
-        "Pos_AvgCost",
-        "Pos_Position",
-        "Pos_CostBase",
-        "recomendado",
-        "comentarios",
-        "indicadores",
-    ]
     ColumnCsvSell = [
         "Symbol",
         "account",
@@ -443,7 +421,6 @@ class DataHub:
         "Recomendado": "recomendado",
         "Comentarios": "comentarios",
     }
-    max_mensajes = 5
     min_tiempo = 300  # segundos entre mensajes Sell (5 min)
     min_tiempo_buy = 300  # segundos entre mensajes Buy (5 min)
 
@@ -462,7 +439,6 @@ class DataHub:
     # Locks para sincronización de procesos
     lockCsvAi = threading.Lock()
     lockInfo = threading.Lock()
-    SupervisedThread = []
 
     # Accesos MySql
     RepositorioOportunidades = RepositorioOportunidadesBuySell()
@@ -478,7 +454,7 @@ class DataHub:
 
         Grupos cargados:
         1. Colores (bgcolor, cgcolor, cchart)
-        2. Monitor CPU/Memoria (display, max_points, interval, CpuLock)
+        2. Monitor CPU/Memoria (display, max_points, interval)
         3. Parámetros de Trading (MinProfit, Toleranciasell, MaxRoi, InicioInversior, ib_gateway_host, ib_gateway_port)
 
         Returns:
@@ -523,9 +499,6 @@ class DataHub:
 
             if "interval" in envs_config:
                 DataHub.interval = envs_config["interval"]
-
-            if "CpuLock" in envs_config:
-                DataHub.CpuLock = envs_config["CpuLock"]
 
             # ====== GRUPO 3: PARÁMETROS DE TRADING ======
             if "MinProfit" in envs_config:

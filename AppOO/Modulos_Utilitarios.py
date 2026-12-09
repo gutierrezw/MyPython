@@ -380,26 +380,6 @@ def calculate_decimal_places(step_size):
         return int(round(-math.log10(step_size)))
 
 
-def is_magnitud(x) -> int:
-    """
-    @param x: numero decimal
-    @return: obtiene magnitud de numero
-    """
-    try:
-        i = 0
-        if is_numeric(x):
-            n = int(x)
-            for i in range(0, 100):
-                if n % 10 == 0:
-                    if int(n / 10) == 0:
-                        return i - 1
-
-                n = int(n / 10)
-
-    except ValueError:
-        return -1
-
-
 def str_float(s):
     try:
         return float(s)
@@ -1287,8 +1267,3 @@ def documentar_estructura(nombre_estructura: str, parent=None, colors: dict = No
         )
     except Exception:
         pass
-
-
-if __name__ == "__main__":
-    print("rutinas-----")
-    print(is_magnitud(1000))

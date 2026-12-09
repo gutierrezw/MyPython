@@ -4,7 +4,6 @@ from Mysql_Market import MarketScreen
 from Mysql_Performance import IPerformance
 from Modulos_Utilitarios import (
     is_none,
-    vehiculo_parm,
     currency,
     numero_fib,
     retrocesos_fib,

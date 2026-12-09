@@ -4822,7 +4822,6 @@ class DashMain:
                         "display": (entry_display.get().strip() if entry_display.get().strip() else None),
                         "max_points": (int(entry_max_points.get().strip()) if entry_max_points.get().strip() else 40),
                         "interval": (int(entry_interval.get().strip()) if entry_interval.get().strip() else 1),
-                        "CpuLock": (entry_cpulock.get().strip() if entry_cpulock.get().strip() else None),
                         "MinProfit": (float(entry_minprofit.get().strip()) if entry_minprofit.get().strip() else 80.0),
                         "Toleranciasell": (
                             float(entry_toleranciasell.get().strip()) if entry_toleranciasell.get().strip() else 0.10
@@ -4888,7 +4887,6 @@ class DashMain:
                                 DataHub.display = envs_config["display"]
                                 DataHub.max_points = envs_config["max_points"]
                                 DataHub.interval = envs_config["interval"]
-                                DataHub.CpuLock = envs_config["CpuLock"]
                                 DataHub.MinProfit = envs_config["MinProfit"]
                                 DataHub.Toleranciasell = envs_config["Toleranciasell"]
                                 DataHub.MaxRoi = envs_config["MaxRoi"]
@@ -5173,20 +5171,6 @@ class DashMain:
             entry_interval = tk.Entry(scrollable_frame, width=50, bg=self.colors["bgcolor"], fg="white", insertbackground="white")
             entry_interval.insert(0, str(envs_config.get("interval", 1)))
             entry_interval.grid(row=row, column=1, padx=10, pady=5)
-            row += 1
-
-            # CpuLock
-            tk.Label(
-                scrollable_frame,
-                text="CPU Lock:",
-                bg=self.colors["bgcolor"],
-                fg="white",
-                font=("Segoe UI", 9),
-                anchor="w",
-            ).grid(row=row, column=0, sticky="w", padx=10, pady=5)
-            entry_cpulock = tk.Entry(scrollable_frame, width=50, bg=self.colors["bgcolor"], fg="white", insertbackground="white")
-            entry_cpulock.insert(0, envs_config.get("CpuLock", "") or "")
-            entry_cpulock.grid(row=row, column=1, padx=10, pady=5)
             row += 1
 
             # ========== GRUPO 3: COLORES ==========
@@ -6249,9 +6233,6 @@ class DashMain:
         )
 
         DataHub.logger = debug.logger
-        DataHub.DCpu = debug.cpu_data
-        DataHub.DMem = debug.mem_data
-        DataHub.CpuLock = debug.lock
         DataHub.display = debug.display
         DataHub.max_points = debug.max_points
 

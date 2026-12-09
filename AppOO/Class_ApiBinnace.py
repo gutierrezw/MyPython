@@ -33,17 +33,14 @@ from Modulos_python import (
     textwrap,
     json,
     sys,
-    urllib,
     webbrowser,
     datetime,
     date,
     timezone,
 )
-import pathlib
 from Modulos_Mysql import BDsystem
 from Mysql_Oportunidades import RepositorioOportunidadesBuySell
 import logging
-from typing import Dict, List
 
 # =============================================================================
 # CONFIGURACIÓN DE AMBIENTES
@@ -313,7 +310,7 @@ class BinanceSpot(Spot):
     # =========================
     def signature_spot_message(self, tipo="b64", REQUEST=None):
 
-        def ed25519(a_key, p_key, p_params=None):
+        def ed25519(p_key, p_params=None):
             p_params["timestamp"] = binance_time.timestamp_ms(self._base_url)
             payload = "&".join([f"{param}={value}" for param, value in p_params.items()])
             signature = b64encode(p_key.sign(payload.encode("utf-8")))
@@ -323,7 +320,7 @@ class BinanceSpot(Spot):
         try:
             private_key = serialization.load_pem_private_key(data=self.private_key, password=None)
             if tipo == "b64":
-                return ed25519(self.api_key, private_key, p_params=REQUEST)
+                return ed25519(private_key, p_params=REQUEST)
         except Exception as e:
             self.logger.error(f"signature_spot_message(): {e}")
 

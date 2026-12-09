@@ -81,7 +81,7 @@ import mpl_toolkits.axisartist.floating_axes as floating_axes
 from cryptography.hazmat.primitives import serialization
 
 from pprint import *
-from typing import Dict, List, Union, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from requests.exceptions import HTTPError
 from cachetools import cached, TTLCache

@@ -49,7 +49,6 @@ from Modulos_python import (
     textwrap,
     datetime,
     timedelta,
-    Path,
     wraps,
     signal,
     traceback,
@@ -277,8 +276,7 @@ class ClassAgenteIA:
         """
         reglas:
         - mejora de ROI
-        - tiempo mínimo desde último envío (DataHub.min_tiempo)
-        - máximo de mensajes por ciclo (DataHub.max_mensajes).
+        - tiempo mínimo desde último envío (DataHub.min_tiempo).
         """
         symbol = row["Symbol"]
         roi = row["%Roi"]
@@ -305,10 +303,6 @@ class ClassAgenteIA:
                     f"ultimo envio hace {delta:.0f}s < {DataHub.min_tiempo}s",
                 )
                 return False
-
-        # Regla 3: máximo de mensajes por ciclo
-        # if len(self.sell_enviados) >= DataHub.max_mensajes:
-        #    return False
 
         # Gate Consenso: solo aplica si el modelo IA no tiene confianza suficiente.
         # Si confianza >= umbral, el modelo ya evaluó los fundamentos → bypass.
