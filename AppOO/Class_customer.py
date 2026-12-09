@@ -897,7 +897,7 @@ class DataHub:
                 pbook = enumerate(book)
                 eof_pbook, recd = next(pbook, (None, None))
 
-                a_gain, a_lost, c_gain, c_lost, p_gain, p_lost = [], [], 0.0, 0.0, 0.0, 0.0
+                a_gain, a_lost = [], []
                 x_profit, lote_profit, lotes_lost, x_cantidad = 0.0, 0.0, 0.0, 0.0
 
                 while eof_pbook is not None:
@@ -938,8 +938,6 @@ class DataHub:
                         lote_profit += 1
                         x_cantidad += x_stock
 
-                        c_gain += x_costo
-                        p_gain += gyp
                         roi = (gyp / x_costo) if x_costo > 0 else 0  # roi individual del lote
 
                         a_gain.append(
@@ -958,8 +956,6 @@ class DataHub:
 
                     # acumula lotes con perdidas
                     elif gyp < 0:
-                        c_lost += x_costo  # corregido: usar x_costo acumulado del lote (incluye comisión)
-                        p_lost += gyp
                         lotes_lost += 1
                         roi = (gyp / x_costo) if x_costo > 0 else 0  # roi individual del lote
                         a_lost.append(
@@ -1420,7 +1416,6 @@ class MyOrders:
         self.entry_id = None
         self.entry_tim = None
         self.entry_opt = None
-        self.entry_conid = None
         self.SwichSumitOrder = False
 
         # Asigna Nombre Logging
@@ -2258,7 +2253,7 @@ class MyOrders:
             win1.grid_rowconfigure(0, weight=1)
 
             # QTY y position en la misma columna ---------------------------------------------
-            list_qty, items, tif = self.params_order(self.vehiculo)
+            _, items, tif = self.params_order(self.vehiculo)
             qty = cantidad_ordenada(symbol, option, parm["mkPrice"])
 
             self.entry_qty = tk.StringVar(value=str(qty))
@@ -3021,7 +3016,6 @@ class TickerInfo(MyOrders):
 
                 elif "Dividends" in datos:
                     m_div = datos[datos["Dividends"] != 0]
-                    m_index = m_div.index
 
                     # entrega meses de pago de dividends
                     year = pd.Timestamp.now().year - 1
@@ -3785,7 +3779,7 @@ class TickerInfo(MyOrders):
                         self.info[symbol]["asset_type"] = self._get_estrategia_descripcion(position.get("estrategia"))
 
                     # actualiza en diccionario self.info()
-                    d_buy, d_dividend = self.ts_oportunidades_symbol(symbol, datos)
+                    d_buy, _ = self.ts_oportunidades_symbol(symbol, datos)
         except Exception as e:
             print("[oportunidades_buy()]: {}".format(e))
 
@@ -3810,12 +3804,8 @@ class WidgetVehiculo(TickerInfo):
             "Dividendos": "dividendo",
         }
         self.heading = list(self.index.keys())
-        self.ncolumns = len(self.heading)
         self.height = 17
         self.colors = DataHub.colors
-
-        # enlace con DatosVehiculo
-        self.cg = 120
 
         # widgets de OrderActivas
         self.orderActivas = None
@@ -5376,7 +5366,7 @@ class WidgetVehiculo(TickerInfo):
 
                 # por bof() agrega last price del symbol (base cálculo de los lotes)
                 cum_total = self.gchar["unrealizedpnl"] + self.gchar["costobase"]
-                bof = heard.insert(
+                heard.insert(
                     "",
                     "0",
                     text="last",
@@ -5591,7 +5581,7 @@ class WidgetVehiculo(TickerInfo):
             )
 
             # inicia variables
-            gtipo, gperiodo, position = "candle", "ME", None
+            gtipo, position = "candle", None
             AGain, ALost = [], []
             self.gchar["fibonacci"] = False
 
@@ -6407,9 +6397,6 @@ class WidgetVehiculo(TickerInfo):
             # eje secundario (dólares / valores)
             av = ax.twinx()
 
-            # aspecto opcional (defensivo)
-            aspect = parm.get("aspect")
-
             # seleccionar series a graficar en orden predecible:
             # tomar valores de parm que sean strings y existan en data.columns
             series_cols = [v for k, v in parm.items() if isinstance(v, str) and v in data.columns]
@@ -6632,7 +6619,7 @@ class WidgetVehiculo(TickerInfo):
             wvals, wlabe, wrati = [], [], []
             wdebi, wprof, GainLoss = [], [], []
             tcos, tpro, tunr, cash = 0, 0, 0, 0
-            ocos, opro, ounr, odeu, opes = 0, 0, 0, 0, 0
+            ounr, odeu = 0, 0
 
             i = 0
             orden = [{"GyP": "unrealizedpnl"}, "DES"]
@@ -6661,10 +6648,8 @@ class WidgetVehiculo(TickerInfo):
                     ticket = convierte_ticket_crypto(key["ticket"])[0:10]
                     wlabe.append(ticket)
                 else:
-                    ocos += key["costobase"]
                     ounr += key["unrealizedpnl"]
                     odeu += key["deuda"]
-                    opes += key["peso"]
                 # i += 1
 
             if i > 4:
@@ -7299,8 +7284,6 @@ class MyMessageBox(tk.Toplevel):
         self.bottom.pack(side=tk.BOTTOM, fill=tk.X)
         self.left.pack(side=tk.LEFT, fill=tk.Y)
         self.right.pack(side=tk.LEFT, fill=tk.Y)
-
-        self.Bdsystem = BDsystem()
 
     def _clear_frames(self):
         for frame in (self.left, self.right, self.bottom):
