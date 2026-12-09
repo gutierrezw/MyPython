@@ -1,4 +1,4 @@
-"""Crea las tablas ia_trace e ia_mejoras en bdinv. Ejecutar una sola vez."""
+"""Crea la tabla ia_trace en bdinv. Ejecutar una sola vez."""
 
 import json
 import os
@@ -13,8 +13,7 @@ _profile = os.path.join(os.path.dirname(__file__), "..", "AppOO", "profiles", "m
 with open(_profile, encoding="utf-8") as _f:
     BDsystem.configure(json.load(_f).get("db", {}))
 
-SQLS = [
-    """
+SQL = """
     CREATE TABLE IF NOT EXISTS ia_trace (
         id          INT AUTO_INCREMENT PRIMARY KEY,
         timestamp   DATETIME         DEFAULT CURRENT_TIMESTAMP,
@@ -30,29 +29,12 @@ SQLS = [
         INDEX idx_vehiculo_decision (vehiculo, decision),
         INDEX idx_estado (estado)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS ia_mejoras (
-        id          INT AUTO_INCREMENT PRIMARY KEY,
-        timestamp   DATETIME         DEFAULT CURRENT_TIMESTAMP,
-        categoria   ENUM('agente','datos','proceso','decision','ui') NOT NULL,
-        titulo      VARCHAR(200)     NOT NULL,
-        descripcion TEXT,
-        impacto     ENUM('alto','medio','bajo') DEFAULT 'medio',
-        estado      ENUM('pendiente','en_revision','adoptado','descartado') DEFAULT 'pendiente',
-        origen      VARCHAR(100),
-        INDEX idx_estado (estado),
-        INDEX idx_categoria (categoria)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-    """,
-]
+"""
 
 conn = BDsystem.connect_dbase("create_ia_tables", False)
 cursor = conn.cursor()
-for sql in SQLS:
-    nombre = "ia_trace" if "ia_trace" in sql else "ia_mejoras"
-    cursor.execute(sql.strip())
-    print(f"OK — tabla {nombre} creada (o ya existía)")
+cursor.execute(SQL.strip())
+print("OK — tabla ia_trace creada (o ya existía)")
 conn.commit()
 cursor.close()
 conn.close()
