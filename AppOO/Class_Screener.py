@@ -3126,6 +3126,12 @@ _SEC_NCSR_URL = (
 )
 _EXCLUIDOS_JSON = "market_excluidos.json"
 _EXCLUIDOS_DIAS = 30
+_QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
+# sync_market: un símbolo nuevo es candidato desde 1B de capitalización (debajo hay pocos fondos 13F por empresa y el
+# voto institucional queda flojo) y cada corrida evalúa a lo sumo 100, los más grandes primero: cada evaluación baja
+# la historia de Yahoo, y los 715 pagadores medidos el 2026-12-12 en una sola corrida terminan en 429 (BACKLOG 112)
+_PISO_CAPITALIZACION = 1e9
+_TOPE_EVALUADOS = 100
 # Acciones comunes que la regla de _es_preferente marcaría: de cinco letras, con la L de quinta y otro ticker de la
 # misma emisora que es el comienzo del suyo. GOOGL es la única medida en NASDAQ (2026-12-12)
 _COMUNES_SYMBOLS = {"GOOGL"}
@@ -3133,9 +3139,8 @@ _COMUNES_SYMBOLS = {"GOOGL"}
 
 def _nasdaq_fetch():
     """Filas del screener de NASDAQ y el total que declara: está completa si trae tantas filas como el total.
-    Las filas salen de `download=true`, la única consulta que trae sector e industria: la tabla paginada los devuelve
-    vacíos y `_is_dividend_candidate` solo veía el nombre (BACKLOG 110). La descarga no declara el total, que sale de
-    una consulta de una fila."""
+    Las filas salen de `download=true`, que las trae todas en una consulta, con la capitalización que sync_market usa
+    de piso. La descarga no declara el total, que sale de una consulta de una fila."""
     ua = UserAgent()
     headers = {"User-Agent": ua.random, "Accept": "application/json"}
     base_url = "https://api.nasdaq.com/api/screener/stocks"
@@ -3257,18 +3262,35 @@ def _safe_date(val):
 def sync_market(account):
     """
     Sincroniza la tabla market en 2 fases:
-      Phase 1 — NASDAQ : descubre símbolos nuevos de dividendos (INSERT mínimo). Solo entra lo que
-                _motivo_fuera_de_universo acepta; un rechazo no se reevalúa por _EXCLUIDOS_DIAS
+      Phase 1 — NASDAQ : descubre símbolos nuevos (INSERT mínimo). Es candidato lo que supera _PISO_CAPITALIZACION
+                y Yahoo da como acción común con dividendo; de esos se evalúan los _TOPE_EVALUADOS más grandes, y
+                solo entra lo que _motivo_fuera_de_universo acepta. Un rechazo no se reevalúa por _EXCLUIDOS_DIAS
       Phase 2 — yfinance: actualiza precio, mercado y fundamentales por símbolo (paralelo)
     Reemplaza HTTP directo + crumb por yf.Ticker().info — más robusto ante cambios de Yahoo.
+    Hasta el 2026-12-12 el candidato lo decidía el nombre (sector inmobiliario, REIT o "Trust"), y el resto de
+    las empresas con dividendo nunca entraba (BACKLOG 112).
     """
 
     # ── Phase 1: NASDAQ discovery ────────────────────────────────────────────
-    def _is_dividend_candidate(row):
-        sector = row.get("sector", "") or ""
-        industry = row.get("industry", "") or ""
-        name = row.get("name", "") or ""
-        return sector == "Real Estate" or "REIT" in industry or "Trust" in name
+    def _pagadores(symbols):
+        """Los que el quote de Yahoo da como acción común con dividendo. Un lote que falla se omite: sus símbolos
+        vuelven a ser candidatos en la próxima corrida."""
+        yahoo = yf.data.YfData()
+        pagan = set()
+        for i in range(0, len(symbols), 250):
+            time.sleep(1.0)
+            try:
+                resp = yahoo.get(_QUOTE_URL, params={"symbols": ",".join(symbols[i : i + 250])}, timeout=15)
+                resp.raise_for_status()
+                for s in resp.json().get("quoteResponse", {}).get("result", []):
+                    dividendo = max(
+                        _safe_float(s.get("dividendRate")) or 0, _safe_float(s.get("trailingAnnualDividendRate")) or 0
+                    )
+                    if (s.get("quoteType") or "").upper() == "EQUITY" and dividendo > 0:
+                        pagan.add(s.get("symbol", "").strip())
+            except Exception as e:
+                _logger.warning(f"sync_market: lote de Yahoo omitido ({e}) — {len(symbols[i : i + 250])} símbolos")
+        return pagan
 
     # ── Phase 2: yfinance por símbolo ────────────────────────────────────────
     def _fetch_symbol_data(symbol):
@@ -3383,23 +3405,21 @@ def sync_market(account):
     rows, _ = _nasdaq_fetch()
     sec = _sec_tickers()
     excluidos = _excluidos_vigentes()
-    insertados, omitidos, rechazados = 0, 0, {}
+    capitalizacion = {}
     for row in rows:
-        if not _is_dividend_candidate(row):
-            continue
         symbol = (row.get("symbol", "") or "").strip()
-        if not symbol:
-            continue
         # Filtrar preferreds, warrants, rights, units (símbolo con guión/acento: ABR-D, ABR^D, AHT-F, GPMT^A, etc.)
-        if "-" in symbol or "^" in symbol:
+        if not symbol or "-" in symbol or "^" in symbol or symbol in existing or symbol in excluidos:
             continue
-        if symbol in existing:
-            if existing[symbol] in ("I", "S", "X"):
-                omitidos += 1
-            continue
-        # Sin el padrón de la SEC no se puede descartar OTC ni fondo cerrado: el candidato espera a mañana
-        if not sec or symbol in excluidos:
-            continue
+        cap = _safe_float(row.get("marketCap")) or 0
+        if cap >= _PISO_CAPITALIZACION:
+            capitalizacion[symbol] = cap
+    # Sin el padrón de la SEC no se puede descartar OTC ni fondo cerrado: los candidatos esperan a mañana
+    candidatos = sorted(capitalizacion, key=capitalizacion.get, reverse=True) if sec else []
+    pagan = _pagadores(candidatos) if candidatos else set()
+    pagadores = [s for s in candidatos if s in pagan]
+    insertados, rechazados = 0, {}
+    for symbol in pagadores[:_TOPE_EVALUADOS]:
         motivo = _motivo_fuera_de_universo(symbol, sec)
         if motivo is not None:
             if motivo:
@@ -3425,8 +3445,9 @@ def sync_market(account):
 
     return {
         "descargados": len(rows),
+        "candidatos": len(candidatos),
+        "pagadores": len(pagadores),
         "insertados": insertados,
-        "omitidos": omitidos,
         "rechazados": len(rechazados),
         "actualizados": data_ok,
         "sector_sync": sector_ok,
@@ -3450,7 +3471,6 @@ def cleanup_market(account):
     Yahoo se consulta por la sesión de yfinance (YfData), que resuelve cookie y crumb. Hasta el 2026-12-01 pedía el
     crumb por su cuenta, Yahoo le contestaba 429 y la limpieza abortaba sin evaluar nada.
     """
-    _QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
     _FUND_URL = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/{}"
     _FUND_MODULES = "summaryDetail,defaultKeyStatistics,financialData,assetProfile"
 

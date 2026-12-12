@@ -151,8 +151,9 @@ class AgentManager:
         try:
             result = sync_market(account=self.account)
             self._log_stock.warning(
-                f"MarketScreener: descargados={result['descargados']} insertados={result['insertados']} "
-                f"omitidos={result['omitidos']} rechazados={result['rechazados']} actualizados={result['actualizados']}"
+                f"MarketScreener: descargados={result['descargados']} candidatos={result['candidatos']} "
+                f"pagadores={result['pagadores']} insertados={result['insertados']} "
+                f"rechazados={result['rechazados']} actualizados={result['actualizados']}"
             )
         except Exception as e:
             self._log_stock.error(f"Agente_MarketScreener(): {e}")

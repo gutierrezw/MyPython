@@ -145,7 +145,10 @@ Mediciones y casos: `20-Proyecto/spec-consenso.md` § "Limpieza".
 entran preferentes, fondos cerrados, OTC ni ETF. Lo aplican dos caminos con la misma función,
 `_motivo_fuera_de_universo(symbol, sec)` (`Class_Screener.py`):
 
-- **A la entrada:** `sync_market` evalúa cada símbolo nuevo antes de insertarlo.
+- **A la entrada:** `sync_market` evalúa cada símbolo nuevo antes de insertarlo. Es candidato lo que supera
+  `_PISO_CAPITALIZACION` (1B, la capitalización de NASDAQ) y Yahoo da como `EQUITY` con dividendo; cada corrida
+  evalúa los `_TOPE_EVALUADOS` (100) más grandes. Hasta el 2026-12-12 el candidato lo decidía el nombre (REIT o
+  "Trust") y nunca entraba otro pagador (BACKLOG 112).
 - **A lo que ya está:** `cleanup_market`, que corre `Agente_CleanupMarket` (7 días, `ventana=(0, 6)`).
 
 **Nunca sale lo que tiene `encartera = 'Y'`.** La ex-cartera (`'N'`) sí queda sujeta a la regla, y también los
