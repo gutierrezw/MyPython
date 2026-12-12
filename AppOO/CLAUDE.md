@@ -472,7 +472,8 @@ Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
   fecha. Así el movimiento de un día con cotización y sin diaria entra en la fila siguiente. En FCI son los feriados
   argentinos, en los que ARS=X cotiza. Un solo armado: `_retorno_indice_en_fechas` (`Modulos_Comunes.py`), que usan
   `crea_dataframe_performa_Index` y `actualiza_performa_inversion`. Una fecha posterior a la última cotización queda
-  NaN y el escritor la reintenta. Hasta el 2026-12-12 se perdía ese movimiento, y lo ya guardado no se reescribió.
+  NaN y el escritor la reintenta. Hasta el 2026-12-12 se perdía ese movimiento; ese día se recalculó la historia de
+  FCI con `AppTest/run_corrige_p_referencia.py`, porque el escritor no reescribe lo guardado.
 - **El gráfico de performance es espejo de `performa_inversion`**, nunca un recálculo desde `diaria_performance`.
   `performa_asset` lee `select_performa_inversion(account, vehiculo)` y arma `value + dividends + gyp_dia`. El índice
   sale de `p_referencia`, sin descarga de Yahoo.
