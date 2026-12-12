@@ -155,6 +155,7 @@ fondos `X` fuera de cartera: hasta el 2026-12-08 la limpieza los salteaba sin mo
 |---|---|
 | deslistado | Falta en una descarga **completa** de NASDAQ (filas ≥ total declarado) **y** Yahoo no lo cotiza: no lo devuelve, no trae `regularMarketPrice` o su `regularMarketTime` tiene más de 7 días, **y** su historia de precios (`yf.download`) no tiene barras en esos 7 días: el quote omite símbolos que operan (MERC). Con una descarga de NASDAQ incompleta, o una historia que no responde, no se borra ningún deslistado |
 | `otc` | `exchange == "OTC"` en `company_tickers_exchange.json` de la SEC |
+| `preferente` | `_es_preferente`: cinco letras y la misma emisora (cik de la SEC) tiene un ticker más corto que es el comienzo del suyo (AGNCL de AGNC). Yahoo les da el sector de la emisora, así que `sin_sector` no las saca. La quinta letra A, B o K es otra clase de común y no cuenta; una común con otra letra va en `_COMUNES_SYMBOLS` (GOOGL). Las que llevan "-" o "^" las borra la Phase 0 con el mismo motivo |
 | `etf` | `quoteType in _ETF_TYPES` o `_ETF_SYMBOLS`: el mismo criterio que el panel y `audit_portfolio` |
 | `sin_sector` | Yahoo no le da sector. Así caen las preferentes, que NASDAQ lista sin "-" (BPOPM, FITBO) |
 | `no_maduro` | `dividendo_maduro(traza)` (`AppValuations/valoracion_radar.py`): menos de `MIN_ANIOS_DIVIDENDO` (3) años completos, o dejó de pagar |
@@ -173,6 +174,11 @@ fondos `X` fuera de cartera: hasta el 2026-12-08 la limpieza los salteaba sin mo
   vuelve a evaluar durante 30 días un símbolo rechazado (`_EXCLUIDOS_DIAS`); sin eso bajaría Yahoo todos los días
   para los mismos símbolos. Los deslistados no se anotan ahí: el archivo distingue "salió del universo" de "dejó de
   cotizar", que la validación del plan de valoración no puede tratar igual (`plan-valoracion.md` § 9.3).
+- **Toda salida queda en `market_salidas`** (cuenta, símbolo, día, motivo y último precio). La copia
+  `MarketScreen.delete(..., motivo=...)` en la misma transacción que el borrado: si no puede registrarla, no borra.
+  La escriben las tres fases de borrado de `cleanup_market` y el deslistado de `audit_portfolio`. El ETF en cartera
+  que borra `audit_portfolio` no, porque nunca fue del universo. Es lo que la validación de § 9.3 cuenta como
+  pérdida (BACKLOG 119, 2026-12-12).
 - **Yahoo se consulta solo por la sesión de yfinance** (`yf.data.YfData()`), que resuelve cookie y crumb. Hasta el
   2026-12-01 `cleanup_market` pedía el crumb con una sesión `requests` propia, Yahoo le contestaba 429 y la limpieza
   abortaba sin evaluar nada (BACKLOG 109). Si no contesta ningún lote, la corrida no sigue y el panel de APIs muestra
@@ -554,6 +560,6 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `Class_AsesorIA`, `Chatbot` (vistas, `_enviar`) | `20-Proyecto/design-agente-ia.md` § "Asistente de Inversión (Chat)" |
 | `trailingAnnualDividendRate`, `freeCashflow`, `totalDebt`, o cualquier cociente contra `lastPrice`/`marketCap` | sección "Moneda de los datos de Yahoo" en este archivo + `20-Proyecto/plan-valoracion.md` § 0.5 y § 0.6 |
 | `valoracion_radar`, `sync_valoracion_semanal`, `Agente_ValoracionSemanal`, tabla `valoracion_historia` | `20-Proyecto/plan-valoracion.md` (Estado, § 5 y § 9) |
-| `sync_market`, `cleanup_market`, `_motivo_fuera_de_universo`, `dividendo_maduro`, `Agente_CleanupMarket` | sección "Universo de `market`" en este archivo + `20-Proyecto/spec-consenso.md` § "Limpieza" |
+| `sync_market`, `cleanup_market`, `_motivo_fuera_de_universo`, `dividendo_maduro`, `Agente_CleanupMarket`, `MarketScreen.delete`, `market_salidas` | sección "Universo de `market`" en este archivo + `20-Proyecto/spec-consenso.md` § "Limpieza" |
 | `version.py`, `buildExe.bat`, `AppTest/export_hijo.bat`, `AppTest/build_setup_hijo.bat` | `20-Proyecto/ref-release.md` + sección "Procedimiento de release" en este archivo |
 | Cualquier hallazgo de la revisión Opus (H1–H10) | `30-Gestion/resultado-revision-opus-preservation-gainscapture.md` + `30-Gestion/BACKLOG.md` |

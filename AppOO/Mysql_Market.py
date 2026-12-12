@@ -248,18 +248,31 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
             print("[Mysql::load_symbols()]: {}".format(error))
             return {}
 
-    def delete(self, symbol, account):
-        """Elimina un símbolo de fund_holdings y luego de market."""
+    def delete(self, symbol, account, motivo=None):
+        """Elimina un símbolo de fund_holdings y luego de market.
+        Con motivo, antes copia la fila a market_salidas (cuenta, símbolo, día, motivo y último precio), en la misma
+        transacción: si el registro falla, no se borra nada. Devuelve True si borró sin error."""
+        conn = self._conectar(tabla="delete.market")
+        if conn is None:
+            return False
         try:
-            conn = self._conectar(tabla="delete.market")
             cursor = conn.cursor()
+            if motivo:
+                cursor.execute(
+                    "INSERT INTO market_salidas (account, symbol, fecha, motivo, lastPrice) "
+                    "SELECT account, symbol, CURDATE(), %s, lastPrice FROM market WHERE symbol = %s AND account = %s",
+                    (motivo, symbol, account),
+                )
             cursor.execute("DELETE FROM fund_holdings WHERE symbol = %s", (symbol,))
             cursor.execute("DELETE FROM market WHERE symbol = %s AND account = %s", (symbol, account))
             conn.commit()
-            cursor.close()
-            conn.close()
+            return True
         except (Exception, connect.Error) as error:
-            print(f"[Mysql::delete_market({symbol})]: {error}")
+            conn.rollback()
+            _logger.error(f"delete({symbol}, {motivo}): {error}")
+            return False
+        finally:
+            conn.close()
 
     def rename_symbol(self, old_symbol: str, new_symbol: str, account: str) -> dict:
         """Renombra un ticker en todas las tablas que lo referencian.

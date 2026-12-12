@@ -3126,6 +3126,9 @@ _SEC_NCSR_URL = (
 )
 _EXCLUIDOS_JSON = "market_excluidos.json"
 _EXCLUIDOS_DIAS = 30
+# Acciones comunes que la regla de _es_preferente marcaría: de cinco letras, con la L de quinta y otro ticker de la
+# misma emisora que es el comienzo del suyo. GOOGL es la única medida en NASDAQ (2026-12-12)
+_COMUNES_SYMBOLS = {"GOOGL"}
 
 
 def _nasdaq_fetch():
@@ -3185,12 +3188,24 @@ def _registrar_excluidos(nuevos):
     write_json_tmp(_EXCLUIDOS_JSON, data)
 
 
+def _es_preferente(symbol, cik, sec):
+    """True si el símbolo es una preferente o nota de NASDAQ: cinco letras y la misma emisora (cik de la SEC) tiene un
+    ticker más corto que es el comienzo del suyo, como AGNCL de AGNC. Yahoo les da el sector de la emisora, así que
+    sin_sector no las saca (BACKLOG 119). La quinta letra A, B o K es otra clase de acción común (CENTA, METCB,
+    LILAK) y no entra; las comunes con otra letra van en _COMUNES_SYMBOLS."""
+    if not cik or len(symbol) != 5 or symbol[4] in "ABK" or symbol in _COMUNES_SYMBOLS:
+        return False
+    return any(sec.get(symbol[:k], (None, None))[0] == cik for k in range(1, 5))
+
+
 def _motivo_fuera_de_universo(symbol, sec):
     """Por qué el símbolo no pertenece a market, que es de acciones comunes con dividendo maduro.
     None = pertenece; "" = sin dato para decidir, se conserva (una descarga vacía no decide nada)."""
     cik, exchange = sec.get(symbol, (None, None))
     if exchange == "OTC":
         return "otc"
+    if _es_preferente(symbol, cik, sec):
+        return "preferente"
     try:
         result = get_yfinance(ticket=symbol, vehiculo="Stock")
         if result is None:
@@ -3428,6 +3443,7 @@ def cleanup_market(account):
       Antes de borrar lo confirma la historia de precios: el quote omite símbolos que operan (MERC, 2026-12-01).
     - Elimina lo que _motivo_fuera_de_universo rechaza (preferentes, OTC, ETF, fondos cerrados, no maduros) y lo
       anota para que sync_market no lo reinserte por _EXCLUIDOS_DIAS.
+    - Cada borrado deja su fila en market_salidas, con el motivo y el último precio; si no se puede registrar, no borra.
     - Devuelve el detalle por símbolo (deslistados, conservados, fuera_detalle), que el agente escribe en agentes.log.
     - Completa campos vacíos (country, shortName) con datos de Yahoo Fundamentals.
     - Batches que fallan (429 u otro error) se omiten sin eliminar nada; si no contesta ninguno, no sigue.
@@ -3628,11 +3644,11 @@ def cleanup_market(account):
                     if d.get("lastPrice") is None:
                         preferreds_huerfanos.append(sym)
 
-                market.delete(symbol=sym, account=account)
-                existing.pop(sym)
-                all_symbols.remove(sym)
-                preferreds_eliminados += 1
-                _logger.warning(f"cleanup_market: preferred eliminado {sym}")
+                if market.delete(symbol=sym, account=account, motivo="preferente"):
+                    existing.pop(sym)
+                    all_symbols.remove(sym)
+                    preferreds_eliminados += 1
+                    _logger.warning(f"cleanup_market: preferred eliminado {sym}")
 
     # ── Phase 1: Quote — actualizar precios y detectar no encontrados ─────────
     not_found = []
@@ -3724,10 +3740,10 @@ def cleanup_market(account):
             conservados.append(sym)
             _logger.warning(f"cleanup_market: conservado {sym} — el quote no lo da vigente, pero operó esta semana")
         elif sym in candidatos and operan is not None:
-            market.delete(symbol=sym, account=account)
-            existing.pop(sym, None)
-            deslistados.append(sym)
-            _logger.warning(f"cleanup_market: eliminado {sym} (deslistado)")
+            if market.delete(symbol=sym, account=account, motivo="deslistado"):
+                existing.pop(sym, None)
+                deslistados.append(sym)
+                _logger.warning(f"cleanup_market: eliminado {sym} (deslistado)")
 
     # ── Phase 3: Universo — preferentes, OTC, ETF, fondos cerrados y no maduros, salvo cartera ───────
     # Los fondos X fuera de cartera también salen (BACKLOG 119); los pares C son de la cuenta Crypto
@@ -3737,8 +3753,7 @@ def cleanup_market(account):
         if d.get("encartera") == "Y" or d.get("categoriaActivo") == "C":
             continue
         motivo = _motivo_fuera_de_universo(sym, sec)
-        if motivo:
-            market.delete(symbol=sym, account=account)
+        if motivo and market.delete(symbol=sym, account=account, motivo=motivo):
             fuera[sym] = motivo
             _logger.warning(f"cleanup_market: eliminado {sym} ({motivo})")
     _registrar_excluidos(fuera)
@@ -3901,7 +3916,7 @@ def audit_portfolio(account):
             if not qt or qt == "NONE":
                 # Sin datos Yahoo → delistado: eliminar de market + marcar booktrading
                 market.mark_booktrading_delisted(sym, account)
-                market.delete(sym, account)
+                market.delete(sym, account, motivo="deslistado")
                 delistados += 1
                 _logger.warning(f"audit_portfolio: delistado {sym} — eliminado market + booktrading marcado")
 
