@@ -648,9 +648,12 @@ def actualiza_performa_inversion(account=None, vehiculo=None):
                 pdatos["retorno"] = pdatos["performa"].pct_change()
                 pdatos["CumPort"] = (1 + pdatos["retorno"]).cumprod() - 1
 
-                # busca desempeño del índice asociado al vehículo
-                df_indice, index_ref, rtn_index = crea_dataframe_index(vehiculo=vehiculo, desde=f_inicio)
-                df_previo = pd.merge(df_indice, pdatos, left_index=True, right_index=True, how="inner")
+                # busca desempeño del índice asociado al vehículo, medido entre las fechas de la diaria
+                df_indice, index_ref, rtn_index = crea_dataframe_index(
+                    vehiculo=vehiculo, desde=f_inicio - timedelta(days=7)
+                )
+                pdatos[rtn_index] = _retorno_indice_en_fechas(df_indice, rtn_index, pdatos.index).values
+                df_previo = pdatos.dropna(subset=[rtn_index])
 
                 # deja en df_update las filas Date > f_desde
                 f_limite = f_desde.date() if hasattr(f_desde, "date") else f_desde
@@ -718,6 +721,19 @@ def crea_dataframe_index(vehiculo=None, desde=None):
         _log_diaria_performa.error(f"crea_dataframe_index({vehiculo}): {error}")
 
 
+# retorno del índice entre cada fecha de la diaria y la anterior. El movimiento de un día con cotización y sin diaria
+# (feriado local en FCI) entra en la fila siguiente en vez de perderse; un día de diaria sin cotización vale 0. Una
+# fecha posterior a la última cotización queda NaN: el índice todavía no llegó y el escritor la reintenta
+def _retorno_indice_en_fechas(indice, rtn_index, fechas):
+    fechas = pd.to_datetime(fechas)
+    serie = indice[rtn_index].copy()
+    serie.index = pd.to_datetime(serie.index)
+    nivel = (1 + serie.fillna(0)).cumprod()
+    nivel = nivel.reindex(nivel.index.union(fechas)).ffill().reindex(fechas)
+    nivel = nivel.where(nivel.index <= serie.index.max())
+    return nivel / nivel.shift(1) - 1
+
+
 # modulo para crear dataframe de tabla
 def crea_dataframe_diaria(diaria=None, ix=None):
     try:
@@ -766,9 +782,11 @@ def crea_dataframe_diaria(diaria=None, ix=None):
 # módulo para crear performance del vehiculo a partir de la diaria
 def crea_dataframe_performa_Index(account=None, vehiculo=None, display=True, diaria=None, iy=None):
     try:
-        # define index a partir 1er dia de la diaria
-        f_desde = diaria[0][iy.index("Date")]
-        result = crea_dataframe_index(vehiculo=vehiculo, desde=f_desde)
+        # define index a partir 1er dia de la diaria; la semana previa da el nivel del índice en ese día aunque no
+        # haya cotizado, para medir el retorno de la fila siguiente. Es el mínimo: el select "desde" no ordena y el
+        # CSV de Batch_reproceso viene por símbolo, con la fecha en texto
+        f_desde = min(pd.to_datetime([fila[iy.index("Date")] for fila in diaria])).date()
+        result = crea_dataframe_index(vehiculo=vehiculo, desde=f_desde - timedelta(days=7))
         indice = None
         index_ref, rtn_index = None, None
         if result is not None:
@@ -782,13 +800,12 @@ def crea_dataframe_performa_Index(account=None, vehiculo=None, display=True, dia
             pdatos["CumPort"] = (1 + pdatos["retorno"]).cumprod() - 1
 
             if indice is not None:
-                # left join — pdatos es la tabla maestra, el índice es opcional
+                # pdatos es la tabla maestra; el índice se mide entre sus fechas
                 pdatos.index = pd.to_datetime(pdatos.index)
-                indice.index = pd.to_datetime(indice.index)
-                c_pdatos = pdatos.join(indice, how="left")
                 _, _, cum_index, _ = vehiculo_parm(vehiculo=vehiculo)
-                cols_sin_index = [col for col in c_pdatos.columns if col not in (rtn_index, cum_index)]
-                c_pdatos[cols_sin_index] = c_pdatos[cols_sin_index].fillna(0)
+                c_pdatos = pdatos.fillna(0)
+                c_pdatos[rtn_index] = _retorno_indice_en_fechas(indice, rtn_index, pdatos.index)
+                c_pdatos[cum_index] = (1 + c_pdatos[rtn_index]).cumprod() - 1
             else:
                 # sin índice externo disponible — no crear columna de índice (evita p_referencia=0 ficticio)
                 c_pdatos = pdatos.copy()

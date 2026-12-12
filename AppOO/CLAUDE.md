@@ -468,6 +468,11 @@ Mediciones, casos y reversiones: `20-Proyecto/ref-diaria-performa.md`.
 - **La diaria del día D se escribe en D+2.** `diaria_app` toma, para cada símbolo con posición, el movimiento vigente
   en su última fila de la diaria y todos los posteriores. `detalle_book` descarta los movimientos posteriores a
   `f_hasta`, así que una reconstrucción no escribe el día de la corrida.
+- **El `p_referencia` mide el índice entre dos fechas seguidas de la diaria**, nunca su retorno diario unido por
+  fecha. Así el movimiento de un día con cotización y sin diaria entra en la fila siguiente. En FCI son los feriados
+  argentinos, en los que ARS=X cotiza. Un solo armado: `_retorno_indice_en_fechas` (`Modulos_Comunes.py`), que usan
+  `crea_dataframe_performa_Index` y `actualiza_performa_inversion`. Una fecha posterior a la última cotización queda
+  NaN y el escritor la reintenta. Hasta el 2026-12-12 se perdía ese movimiento, y lo ya guardado no se reescribió.
 - **El gráfico de performance es espejo de `performa_inversion`**, nunca un recálculo desde `diaria_performance`.
   `performa_asset` lee `select_performa_inversion(account, vehiculo)` y arma `value + dividends + gyp_dia`. El índice
   sale de `p_referencia`, sin descarga de Yahoo.
@@ -557,7 +562,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `load_target_prices`, `api_vehiculo_iteractive`, columna Objetivo | `20-Proyecto/ref-precio-objetivo.md` + sección "Precio objetivo" en este archivo |
 | `update_symbol_en_positions`, `procesa_stock`, `dividendo_yfinance`, `ib_offline_sync`, el dGyP y el dividendo del panel | `inversion.dgyp` en "Columnas con semántica propia" + `20-Proyecto/ref-bd-columnas.md` § `inversion.dgyp` |
 | `sync_objetivo_cartera`, `Agente_ObjetivoCrypto`, `otros_activos.objetivo` | `20-Proyecto/ref-precio-objetivo.md` § Crypto + sección "Precio objetivo" en este archivo |
-| `detalle_book`, `carry_forward`, `diaria_app`, `validate_performa`, `proceso_update_performance`, la cuarentena de la diaria | `20-Proyecto/ref-diaria-performa.md` + sección "Diaria y gráfico de performance" en este archivo |
+| `detalle_book`, `carry_forward`, `diaria_app`, `validate_performa`, `proceso_update_performance`, `_retorno_indice_en_fechas`, la cuarentena de la diaria | `20-Proyecto/ref-diaria-performa.md` + sección "Diaria y gráfico de performance" en este archivo |
 | `performa_asset`, `select_performa_inversion`, el gráfico de performance | `20-Proyecto/ref-diaria-performa.md` § "Gráfico de performance" + sección "Diaria y gráfico de performance" en este archivo |
 | `FinanceScreen`, `Class_Finance`, tablas `fin_*` | `20-Proyecto/spec-finanzas.md` (§0: objetivos, etapas, regla de KPIs, mapa de categorías) |
 | `Class_AsesorIA`, `Chatbot` (vistas, `_enviar`) | `20-Proyecto/design-agente-ia.md` § "Asistente de Inversión (Chat)" |
