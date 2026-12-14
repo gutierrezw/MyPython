@@ -1,0 +1,798 @@
+"""Prueba de concepto: valoración propia desde los estados contables de la SEC, con historia de N ejercicios.
+
+Por cada acción de la cartera de Stock:
+  1. ticker → CIK con el padrón de la SEC (_sec_tickers, el mismo de sync_market)
+  2. submissions → los últimos N anuales presentados (10-K, 20-F, 40-F), uno por ejercicio
+  3. companyfacts → los campos de cada ejercicio. Cada campo tiene alternativas de etiquetas en orden de preferencia;
+     vale el número tal como salió en el anual de ese ejercicio (lo que se sabía ese día), no el reexpresado después
+  4. anual que la API no trae, o empresa con etiquetas propias mapeadas (PROPIOS) → el XBRL de ese filing
+  5. flujo de inversión que el capex no explica → bandera "hueco": hay que mapear las etiquetas propias de la
+     empresa. El hueco nunca se rellena con un supuesto
+  6. ratios al cierre de cada ejercicio (fin), con el precio y el tipo de cambio de ese día, como los publica
+     TradingView. La capitalización de ese día es la de hoy (market) escalada por el precio y por las acciones de
+     cada anual: así no depende de la relación ADR/acción, que Yahoo no informa
+
+Un campo sin dato queda vacío y el ratio que lo usa no se calcula. Capex: en US-GAAP solo PP&E (las licencias de
+espectro de un telco no entran, como en Yahoo); en IFRS PP&E + intangibles, donde viven el software y la
+infraestructura de una concesión. Deuda: financiera, sin arrendamientos (Yahoo los suma). El NII se lee solo en una
+BDC (sic vacío en submissions y 10-K): los aseguradores usan la misma etiqueta para su resultado de inversiones.
+
+La fila "hoy" es el último ejercicio valuado a la capitalización de hoy, y es la que se compara con market (Yahoo).
+Yahoo usa 12 meses móviles: en un emisor que presenta 10-Q la diferencia es esperable.
+
+Salida: tmp/poc_valoracion_sec.csv (una fila por símbolo y ejercicio) y el resumen en pantalla. Lo bajado de la SEC
+queda en tmp/sec_cache: companyfacts y submissions se reusan 7 días; el XBRL de un filing no cambia nunca.
+
+--guardar escribe los anuales en valoracion_sec, un upsert por símbolo y ejercicio: los importes en la moneda de los
+estados, con los dos tipos de cambio que usó el cálculo (fx_prom y fx_fin). Sin --guardar no escribe en la BD. La
+fila "hoy" no se guarda: cambia con el precio cada día. Un anual sin moneda tampoco: ningún importe se podría leer.
+
+--resultados imprime el estado de resultados con las líneas y el orden de TradingView, para compararlo renglón por
+renglón. Una línea que la empresa no declara y que sale de restar otras va con "*"; TradingView arma algunas que la
+SEC no trae (costo de ventas de quien presenta sus costos por función, como AT&T) y ahí la diferencia es esperable.
+Va en la moneda de cotización (USD), al tipo de cambio promedio de cada ejercicio: un resultado se devenga en todo el
+año. Sin tasa, la línea queda vacía.
+
+    ..\\.venv\\Scripts\\python.exe AppTest\\poc_valoracion_sec.py [--anios 10] [--symbols CIG T] [--resultados]
+                                                                [--guardar] [--refrescar]
+"""
+
+import argparse
+import json
+import math
+import os
+import sys
+import time
+import xml.etree.ElementTree as ET
+from datetime import date
+
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE)
+
+from Modulos_Mysql import BDsystem  # noqa: E402
+
+with open(os.path.join(BASE, "profiles", "main.json"), encoding="utf-8") as f:
+    BDsystem.configure(json.load(f).get("db", {}))
+
+# Class_Screener abre una conexión a la BD al importarse: el configure tiene que ir antes
+from Class_Screener import _SEC_HEADERS, _sec_tickers  # noqa: E402
+from Modulos_python import pd, requests, yf  # noqa: E402
+from Mysql_Market import MarketScreen  # noqa: E402
+
+
+CACHE = os.path.join(BASE, "tmp", "sec_cache")
+SALIDA = os.path.join(BASE, "tmp", "poc_valoracion_sec.csv")
+ANUALES = ("10-K", "20-F", "40-F")
+DIAS_CACHE = 7
+PAUSA_SEC = 0.11
+TOL_FIN = 7
+UMBRAL_HUECO = 0.5
+ORDEN_ORIGEN = ("api", "api-post", "xbrl")
+CORE = ("res_neto", "flujo_operativo", "capex", "patrimonio", "acciones")
+ABSOLUTOS = {"capex", "dividendos", "intereses", "da", "costo_ventas"}
+ACCIONES = {"acciones", "acciones_prom", "acciones_dil"}
+POR_ACCION = {"bpa", "bpa_diluido"}
+POR_ACCN = {"dei:EntityCommonStockSharesOutstanding"}
+PREFIJOS = (("fasb.org/us-gaap", "us-gaap"), ("ifrs-full", "ifrs-full"), ("xbrl.sec.gov/dei", "dei"),
+            ("fasb.org/srt", "srt"))
+
+# Cada campo es una lista de alternativas (requeridos, opcionales). Cada componente es una tupla de etiquetas: vale
+# la primera que tenga dato. Una alternativa vale si están todos sus requeridos; los opcionales suman si están.
+CAMPOS = {
+    "ingresos": [((("us-gaap:Revenues", "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+                    "us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax", "us-gaap:SalesRevenueNet",
+                    "ifrs-full:Revenue"),), ())],
+    "costo_ventas": [((("us-gaap:CostOfRevenue", "us-gaap:CostOfGoodsAndServicesSold", "us-gaap:CostOfGoodsSold",
+                        "us-gaap:CostOfServices", "ifrs-full:CostOfSales"),), ())],
+    "res_bruto": [((("us-gaap:GrossProfit", "ifrs-full:GrossProfit"),), ())],
+    "gastos_op": [((("us-gaap:OperatingExpenses",),), ())],
+    "res_operativo": [((("us-gaap:OperatingIncomeLoss", "ifrs-full:ProfitLossFromOperatingActivities"),), ())],
+    "res_antes_imp": [((
+        ("us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethod"
+         "Investments", "ifrs-full:ProfitLossBeforeTax"),), ())],
+    "part_asociadas": [((("us-gaap:IncomeLossFromEquityMethodInvestments",
+                          "ifrs-full:ShareOfProfitLossOfAssociatesAndJointVenturesAccountedForUsingEquityMethod"),),
+                        ())],
+    "impuestos": [((("us-gaap:IncomeTaxExpenseBenefit", "ifrs-full:IncomeTaxExpenseContinuingOperations"),), ())],
+    "minoritarios": [((("us-gaap:NetIncomeLossAttributableToNoncontrollingInterest",
+                        "ifrs-full:ProfitLossAttributableToNoncontrollingInterests"),), ())],
+    "discontinuadas": [((("us-gaap:IncomeLossFromDiscontinuedOperationsNetOfTaxAttributableToReportingEntity",
+                          "us-gaap:IncomeLossFromDiscontinuedOperationsNetOfTax",
+                          "ifrs-full:ProfitLossFromDiscontinuedOperations"),), ())],
+    "res_neto": [((("us-gaap:NetIncomeLoss", "us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic",
+                    "ifrs-full:ProfitLossAttributableToOwnersOfParent", "us-gaap:ProfitLoss",
+                    "ifrs-full:ProfitLoss"),), ())],
+    # Después del impuesto especial (ARCC lo declara desde 2021); antes, el NII antes del impuesto, ~3% más alto
+    "nii": [((("us-gaap:InvestmentIncomeOperatingAfterExpenseAndTax", "us-gaap:NetInvestmentIncome"),), ())],
+    "div_preferentes": [((("us-gaap:PreferredStockDividendsIncomeStatementImpact",
+                           "us-gaap:PreferredStockDividendsAndOtherAdjustments", "us-gaap:DividendsPreferredStock"),),
+                         ())],
+    "neto_comunes": [((("us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic",),), ())],
+    "neto_diluido": [((("us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted",),), ())],
+    "bpa": [((("us-gaap:EarningsPerShareBasic", "us-gaap:EarningsPerShareBasicAndDiluted",
+               "ifrs-full:BasicEarningsLossPerShare"),), ())],
+    "bpa_diluido": [((("us-gaap:EarningsPerShareDiluted", "us-gaap:EarningsPerShareBasicAndDiluted",
+                       "ifrs-full:DilutedEarningsLossPerShare"),), ())],
+    "acciones_prom": [((("us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
+                         "us-gaap:WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+                         "ifrs-full:WeightedAverageShares"),), ())],
+    "acciones_dil": [((("us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+                        "us-gaap:WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+                        "ifrs-full:AdjustedWeightedAverageShares"),), ())],
+    "da": [((("us-gaap:DepreciationDepletionAndAmortization", "us-gaap:DepreciationAmortizationAndAccretionNet",
+              "us-gaap:DepreciationAndAmortization", "us-gaap:Depreciation",
+              "ifrs-full:DepreciationAndAmortisationExpense",
+              "ifrs-full:AdjustmentsForDepreciationAndAmortisationExpense"),), ())],
+    "intereses": [((("us-gaap:InterestExpense", "us-gaap:InterestExpenseNonoperating", "us-gaap:InterestExpenseDebt",
+                     "ifrs-full:FinanceCosts", "ifrs-full:InterestExpense"),), ())],
+    "flujo_operativo": [((("us-gaap:NetCashProvidedByUsedInOperatingActivities",
+                           "us-gaap:NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+                           "ifrs-full:CashFlowsFromUsedInOperatingActivities",
+                           "ifrs-full:CashFlowsFromUsedInOperatingActivitiesContinuingOperations"),), ())],
+    "flujo_inversion": [((("us-gaap:NetCashProvidedByUsedInInvestingActivities",
+                           "us-gaap:NetCashProvidedByUsedInInvestingActivitiesContinuingOperations",
+                           "ifrs-full:CashFlowsFromUsedInInvestingActivities"),), ())],
+    "capex": [
+        ((("us-gaap:PaymentsToAcquirePropertyPlantAndEquipment", "us-gaap:PaymentsToAcquireProductiveAssets"),), ()),
+        ((("ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+           "ifrs-full:PurchaseOfPropertyPlantAndEquipment"),),
+         (("ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities",),)),
+    ],
+    "dividendos": [((("us-gaap:PaymentsOfDividendsCommonStock", "us-gaap:PaymentsOfDividends",
+                      "ifrs-full:DividendsPaidToEquityHoldersOfParentClassifiedAsFinancingActivities",
+                      "ifrs-full:DividendsPaidClassifiedAsFinancingActivities"),), ())],
+    "caja": [((("us-gaap:CashAndCashEquivalentsAtCarryingValue",
+                "us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+                "ifrs-full:CashAndCashEquivalents"),), ())],
+    "deuda": [
+        ((("us-gaap:LongTermDebtNoncurrent",), ("us-gaap:DebtCurrent",)), ()),
+        ((("us-gaap:LongTermDebtNoncurrent",), ("us-gaap:LongTermDebtCurrent",)),
+         (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",))),
+        ((("us-gaap:LongTermDebt",),), (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",))),
+        ((("us-gaap:LongTermDebtNoncurrent",),), (("us-gaap:ShortTermBorrowings",),)),
+        ((("ifrs-full:Borrowings",),), ()),
+        ((("ifrs-full:NoncurrentPortionOfNoncurrentBorrowings", "ifrs-full:NoncurrentBorrowings",
+           "ifrs-full:LongtermBorrowings"),),
+         (("ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings", "ifrs-full:CurrentBorrowings",
+           "ifrs-full:CurrentPortionOfNoncurrentBorrowings", "ifrs-full:CurrentPortionOfLongtermBorrowings"),
+          ("ifrs-full:ShorttermBorrowings",))),
+    ],
+    "patrimonio": [((("us-gaap:StockholdersEquity",
+                      "us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+                      "ifrs-full:EquityAttributableToOwnersOfParent", "ifrs-full:Equity"),), ())],
+    "activos": [((("us-gaap:Assets", "ifrs-full:Assets"),), ())],
+    "acciones": [((("dei:EntityCommonStockSharesOutstanding", "ifrs-full:NumberOfSharesOutstanding",
+                    "us-gaap:CommonStockSharesOutstanding", "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+                    "ifrs-full:AdjustedWeightedAverageShares", "ifrs-full:WeightedAverageShares"),), ())],
+}
+
+# Etiquetas propias de una empresa, que la API no trae: se leen del XBRL de cada anual. Van antes que las estándar,
+# así que si están en el ejercicio, mandan. Se agregan cuando el detector marca "hueco" y se identifica la etiqueta.
+PROPIOS = {
+    "CIG": {
+        "capex": [((("ext:ContractAssetsDistributionOfGasAndEnergyInfrastructure",),),
+                   (("ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
+                    ("ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities",)))],
+        "dividendos": [((("ext:InterestOnCapitalAndDividendsPaidClassifiedAsFinancingActivities",),), ())],
+        # El resultado operativo consolidado no está etiquetado (solo el de cada participada): sale de bruto − esto,
+        # que es neto de otros ingresos operativos y en 2024 da negativo por la venta de activos.
+        "gastos_op": [((("ext:TotalOperatingExpenses",),), ())],
+    },
+}
+
+# Estado de resultados de TradingView, en su orden: (etiqueta, campo declarado, cálculo). El cálculo vale cuando el
+# campo no está: un campo de la fila ya calculado, o un par (a, b) que es a − b. Lo calculado se marca con "*".
+# Sin campo ni cálculo es una línea que la SEC no tiene ("n/d").
+LINEAS_TV = (
+    ("Total revenue", "ingresos", None),
+    ("Cost of goods sold", "costo_ventas", None),
+    ("Gross profit", "res_bruto", ("ingresos", "costo_ventas")),
+    ("Operating expenses (excl. COGS)", "gastos_op", ("res_bruto", "res_operativo")),
+    ("Operating income", "res_operativo", ("res_bruto", "gastos_op")),
+    ("Non-operating income (total)", None, ("res_antes_imp", "res_operativo")),
+    ("Pretax income", "res_antes_imp", None),
+    ("Equity in earnings", "part_asociadas", None),
+    ("Taxes", "impuestos", None),
+    ("Non-controlling/minority interest", "minoritarios", None),
+    ("After tax other income/expense", None, None),
+    ("Net income before discontinued operations", None, ("res_neto", "discontinuadas")),
+    ("Discontinued operations", "discontinuadas", None),
+    ("Net income", "res_neto", None),
+    ("Dilution adjustment", None, ("neto_diluido", "neto_comunes")),
+    ("Preferred dividends", "div_preferentes", None),
+    ("Diluted net income available to common stockholders", "neto_diluido", None),
+    ("Basic earnings per share (basic EPS)", "bpa", None),
+    ("Diluted earnings per share (diluted EPS)", "bpa_diluido", None),
+    ("Average basic shares outstanding", "acciones_prom", None),
+    ("Diluted shares outstanding", "acciones_dil", None),
+    ("EBITDA", None, "ebitda"),
+    ("EBIT", "res_operativo", "ebit"),
+)
+
+SQL_CARTERA = """
+    SELECT i.ticket, i.useraccount, m.categoriaActivo, m.currency, m.financialCurrency, m.lastPrice, m.marketCap,
+           m.trailingPE, m.priceToBook, m.freeCashflow, m.payoutRatio, m.returnOnEquity, m.totalDebt
+    FROM inversion i
+    LEFT JOIN market m ON m.symbol = i.ticket AND m.account = i.useraccount
+    WHERE i.tipoinv = %s AND i.iactiva = 'Y'
+    ORDER BY i.ticket
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--anios", type=int, default=10)
+    ap.add_argument("--symbols", nargs="*")
+    ap.add_argument("--tipoinv", default="Stock")
+    ap.add_argument("--resultados", action="store_true", help="estado de resultados con las líneas de TradingView")
+    ap.add_argument("--guardar", action="store_true", help="upsert de los anuales en valoracion_sec")
+    ap.add_argument("--refrescar", action="store_true", help="vuelve a bajar companyfacts y submissions")
+    args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    os.makedirs(CACHE, exist_ok=True)
+
+    cartera = _cartera(args.tipoinv, args.symbols)
+    padron = _sec_tickers()
+    if not padron:
+        print("No bajó el padrón de la SEC: no se puede seguir")
+        return
+    filas, sin_cik, errores = [], [], {}
+    for symbol, mrow in cartera.items():
+        cik = padron.get(symbol, (None,))[0]
+        if not cik:
+            sin_cik.append(symbol)
+            continue
+        try:
+            propias = _filas_symbol(symbol, int(cik), args.anios, args.refrescar)
+            filas += propias
+            print(f"  {symbol}: {len(propias)} anuales", flush=True)
+        except Exception as e:
+            errores[symbol] = str(e)
+            print(f"  {symbol}: error {e}", flush=True)
+
+    _valuar(filas, cartera)
+    pd.DataFrame(filas).to_csv(SALIDA, index=False)
+    _imprimir(filas, cartera, args.anios, sin_cik, errores)
+    if args.resultados:
+        _imprimir_resultados(filas, cartera)
+    if args.guardar:
+        _guardar(filas, cartera)
+    print(f"\nCSV: {SALIDA}")
+
+
+def _cartera(tipoinv, symbols):
+    """{symbol: fila de market} de las acciones vivas del tipo de inversión, sin fondos ni pares cripto."""
+    conn = BDsystem.connect_dbase("poc_valoracion_sec")
+    try:
+        cur = conn.cursor()
+        cur.execute(SQL_CARTERA, (tipoinv,))
+        nombres = [d[0] for d in cur.description]
+        filas = [dict(zip(nombres, r)) for r in cur.fetchall()]
+    finally:
+        conn.close()
+    cartera = {}
+    for fila in filas:
+        if symbols and fila["ticket"] not in symbols:
+            continue
+        if fila["categoriaActivo"] in ("X", "C"):
+            print(f"  {fila['ticket']}: fondo o par cripto, no se valúa")
+            continue
+        cartera[fila["ticket"]] = fila
+    return cartera
+
+
+def _filas_symbol(symbol, cik, anios, refrescar):
+    """Una fila por anual con los campos del ejercicio, su origen y las banderas."""
+    anuales = _anuales(cik, anios, refrescar)
+    facts = _sec_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", f"facts_{cik}.json",
+                      refrescar)
+    idx, accns = _indice(facts)
+    propios = PROPIOS.get(symbol, {})
+    for anual in anuales:
+        if propios or anual["accn"] not in accns:
+            ruta = _xbrl_instancia(cik, anual["accn"])
+            for tag, lista in (_hechos_xbrl(ruta, anual) if ruta else {}).items():
+                idx.setdefault(tag, []).extend(lista)
+    return [_fila(symbol, cik, anual, idx, propios) for anual in anuales]
+
+
+def _valuar(filas, cartera):
+    """Capitalización y ratios de cada ejercicio al cierre (fin); agrega la fila "hoy" de cada símbolo.
+
+    El split se mide entre las fechas de presentación: el precio de Yahoo ya viene en la base de acciones de hoy, y lo
+    que hay que llevar a esa base son las acciones del anual, que son las de la carátula del día en que se presentó."""
+    if not filas:
+        return
+    symbols = sorted({f["symbol"] for f in filas})
+    desde = min(f["fin"] for f in filas)
+    precios = _descarga(symbols, desde, actions=True)
+    pares = {(f["moneda"], cartera[f["symbol"]]["currency"]) for f in filas}
+    pares |= {(m["financialCurrency"], m["currency"]) for m in cartera.values()}
+    pares = {(a, b) for a, b in pares if a and b and a != b}
+    desde_fx = (pd.Timestamp(min(f["fin"] for f in filas)) - pd.DateOffset(years=1)).strftime("%Y-%m-%d")
+    fx_df = _descarga(sorted(f"{a}{b}=X" for a, b in pares), desde_fx)
+    hoy = []
+    for symbol in symbols:
+        propias = [f for f in filas if f["symbol"] == symbol]
+        mrow = cartera[symbol]
+        cierre = _serie(precios, "Close", symbol)
+        splits = _serie(precios, "Stock Splits", symbol)
+        mcap_hoy, p_hoy = _num(mrow["marketCap"]), _num(mrow["lastPrice"])
+        ultima = next((f for f in propias if f["acciones"]), None)
+        factor_adr = None
+        if mcap_hoy and p_hoy and ultima:
+            factor_adr = mcap_hoy / (p_hoy * ultima["acciones"])
+        for fila in propias:
+            fila["precio"] = _al_dia(cierre, fila["fin"])
+            fila["fx"] = _fx(fx_df, fila["moneda"], mrow["currency"], fila["fin"])
+            fila["fx_prom"] = _fx_promedio(fx_df, fila["moneda"], mrow["currency"], fila["fin"])
+            fila["mcap"] = None
+            if fila["precio"] and fila["acciones"] and factor_adr:
+                k, k_precio = _ajuste_split(splits, fila["presentado"], ultima["presentado"], fila["acciones"],
+                                            ultima["acciones"])
+                fila["mcap"] = fila["precio"] * k * fila["acciones"] * factor_adr
+                if k != 1.0:
+                    fila["banderas"] += f" split×{k:.3g}"
+                elif k_precio != 1.0:
+                    fila["banderas"] += f" split×{k_precio:.3g} sin aplicar"
+            fila.update(_ratios(fila, fila["mcap"], fila["fx"]))
+        if propias and mcap_hoy:
+            actual = dict(propias[0], presentado="hoy", precio=p_hoy, mcap=mcap_hoy,
+                          fx=_fx(fx_df, propias[0]["moneda"], mrow["currency"], None),
+                          fx_yahoo=_fx(fx_df, mrow["financialCurrency"] or mrow["currency"], mrow["currency"], None))
+            actual.update(_ratios(actual, mcap_hoy, actual["fx"]))
+            hoy.append(actual)
+    filas += hoy
+
+
+def _imprimir(filas, cartera, anios, sin_cik, errores):
+    print()
+    for symbol in sorted({f["symbol"] for f in filas}):
+        propias = [f for f in filas if f["symbol"] == symbol]
+        cab = propias[0]
+        print(f"=== {symbol} · {cab['form']} · {cab['moneda']} · CIK {cab['cik']}  (millones de {cab['moneda']})")
+        print(f"  {'FY':<8}{'presentado':<12}{'origen':<18}{'Res.neto':>10}{'FCF':>10}{'Dividendos':>11}"
+              f"{'P/E':>7}{'P/B':>6}{'FCF y':>7}{'Div y':>7}{'Payout':>7}{'DN/EBITDA':>10}{'ROE':>7}  banderas")
+        for f in propias:
+            print(f"  {f['fin'][:7]:<8}{f['presentado']:<12}{f['origen']:<18}{_m(f['res_neto']):>10}{_m(f['fcf']):>10}"
+                  f"{_m(f['dividendos']):>11}{_x(f['pe'], 1):>7}{_x(f['pb'], 2):>6}{_p(f['fcf_yield']):>7}"
+                  f"{_p(f['div_yield']):>7}{_p(f['payout']):>7}{_x(f['dn_ebitda'], 1):>10}{_p(f['roe']):>7}  "
+                  f"{f['banderas'].strip()}{' faltan:' + f['faltan'] if f['faltan'] else ''}")
+
+    anuales = [f for f in filas if f["presentado"] != "hoy"]
+    completos = [s for s in {f["symbol"] for f in anuales}
+                 if sum(1 for f in anuales if f["symbol"] == s and not f["faltan"]) >= anios]
+    print(f"\nCon {anios} ejercicios completos ({', '.join(CORE)}): {len(completos)} de {len(cartera)}")
+    incompletos = sorted({f["symbol"] for f in anuales} - set(completos))
+    for s in incompletos:
+        propias = [f for f in anuales if f["symbol"] == s]
+        detalle = "; ".join(f"{f['fin'][:4]}: {f['faltan']}" for f in propias if f["faltan"])
+        print(f"  {s}: {len(propias)} anuales · {detalle or 'menos anuales que los pedidos'}")
+    huecos = [f"{f['symbol']} {f['fin'][:4]}" for f in anuales if "hueco" in f["banderas"]]
+    print(f"Hueco en el flujo de inversión (mapear etiquetas propias): {', '.join(huecos) or 'ninguno'}")
+    print(f"Sin CIK en la SEC: {', '.join(sin_cik) or 'ninguno'}")
+    for s, e in errores.items():
+        print(f"Error {s}: {e}")
+
+    print("\nÚltimo ejercicio a la capitalización de hoy (propio | Yahoo)")
+    print(f"  {'Symbol':<8}{'P/E':>14}{'P/B':>14}{'FCF y':>16}{'Payout':>16}{'ROE':>16}{'Deuda M':>22}")
+    for f in (f for f in filas if f["presentado"] == "hoy"):
+        m = cartera[f["symbol"]]
+        fcf_y = _num(m["freeCashflow"])
+        fcfy_yahoo = fcf_y * f["fx_yahoo"] / f["mcap"] if fcf_y is not None and f["fx_yahoo"] else None
+        deuda_y = _num(m["totalDebt"])
+        print(f"  {f['symbol']:<8}{_x(f['pe'], 1):>7}|{_x(_num(m['trailingPE']), 1):<6}"
+              f"{_x(f['pb'], 2):>7}|{_x(_num(m['priceToBook']), 2):<6}"
+              f"{_p(f['fcf_yield']):>8}|{_p(fcfy_yahoo):<7}{_p(f['payout']):>8}|{_p(_num(m['payoutRatio'])):<7}"
+              f"{_p(f['roe']):>8}|{_p(_num(m['returnOnEquity'])):<7}"
+              f"{_m(f['deuda']):>11}|{_m(deuda_y):<10}")
+
+
+def _imprimir_resultados(filas, cartera):
+    """Estado de resultados de cada símbolo con las líneas de TradingView, ejercicios de izquierda a derecha, en la
+    moneda de cotización al promedio de cada ejercicio. Las acciones no se convierten."""
+    print('\nEstado de resultados como TradingView ("*" calculado; n/d: la SEC no tiene la línea)')
+    for symbol in sorted({f["symbol"] for f in filas}):
+        anuales = sorted((f for f in filas if f["symbol"] == symbol and f["presentado"] != "hoy"),
+                         key=lambda f: f["fin"])
+        moneda, cotiza = anuales[-1]["moneda"], cartera[symbol]["currency"]
+        print(f"\n=== {symbol} · {anuales[-1]['form']} · en TradingView, Currency: {cotiza}")
+        print(f"  {'':<52}" + "".join(f"{f['fin'][:4]:>11}" for f in anuales))
+        print(f"  {f'Tipo de cambio {moneda}→{cotiza}, promedio del ejercicio':<52}"
+              + "".join(f"{_x(f['fx_prom'], 4):>11}" for f in anuales))
+        # Lo calculado de una línea alimenta a las siguientes (el bruto de TU, el operativo de CIG) y conserva el "*"
+        valores = [(dict(f), set()) for f in anuales]
+        for etiqueta, declarado, calculo in LINEAS_TV:
+            celdas = []
+            for v, calculados in valores:
+                val, marca = _linea_tv(v, declarado, calculo, calculados)
+                if declarado and marca:
+                    v[declarado] = val
+                    calculados.add(declarado)
+                if declarado not in ACCIONES:
+                    val = val * v["fx_prom"] if val is not None and v["fx_prom"] else None
+                celdas.append(_tv(val) + (marca if val is not None else "") if declarado or calculo else "n/d")
+            print(f"  {etiqueta:<52}" + "".join(f"{c:>11}" for c in celdas))
+
+
+def _guardar(filas, cartera):
+    """Upsert de los anuales en valoracion_sec. `fx` pasa a `fx_fin` y la moneda de cotización sale de market."""
+    def a_bd(campo, v):
+        if campo in ACCIONES:
+            return int(v) if v is not None else None
+        if campo == "sic":
+            return v  # "" es un dato (sin código: con 10-K, BDC) y no se vuelve NULL
+        if isinstance(v, float):
+            return _num(v)
+        return (v.strip() or None) if isinstance(v, str) else v
+
+    anuales = [f for f in filas if f["presentado"] != "hoy"]
+    sin_moneda = sorted(f"{f['symbol']} {f['fin'][:4]}" for f in anuales if not f["moneda"])
+    a_guardar = [{c: a_bd(c, v) for c, v in f.items()}
+                 | {"fx_fin": _num(f["fx"]), "moneda_cotizacion": cartera[f["symbol"]]["currency"]}
+                 for f in anuales if f["moneda"]]
+    if sin_moneda:
+        print(f"\nvaloracion_sec: sin moneda, no se guardan: {', '.join(sin_moneda)}")
+    if not a_guardar:
+        return
+    if MarketScreen().insert_valoracion_sec(a_guardar):
+        print(f"\nvaloracion_sec: {len(a_guardar)} anuales enviados "
+              f"({len({f['symbol'] for f in a_guardar})} símbolos)")
+    else:
+        print("\nvaloracion_sec: no se guardó nada, ver el error del logger Mysql")
+
+
+def _anuales(cik, n, refrescar):
+    """Los últimos n anuales presentados, uno por ejercicio (el primero que se presentó), del más nuevo al más viejo.
+    Cada uno lleva el sic de la empresa: "" es sin código, None que submissions no lo trae."""
+    sub = _sec_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", f"sub_{cik}.json", refrescar)
+    anuales = _anuales_de(sub["filings"]["recent"])
+    for archivo in sub["filings"].get("files", []):
+        if len({a["fin"] for a in anuales}) >= n:
+            break
+        anuales += _anuales_de(_sec_json(f"https://data.sec.gov/submissions/{archivo['name']}", archivo["name"],
+                                         refrescar))
+    por_fin = {}
+    for anual in sorted(anuales, key=lambda a: a["presentado"]):
+        por_fin.setdefault(anual["fin"], anual)
+    return [dict(a, sic=sub.get("sic")) for a in sorted(por_fin.values(), key=lambda a: a["fin"], reverse=True)[:n]]
+
+
+def _anuales_de(bloque):
+    filas = zip(bloque["form"], bloque["accessionNumber"], bloque["filingDate"], bloque["reportDate"])
+    return [{"form": form, "accn": accn, "presentado": presentado, "fin": date.fromisoformat(fin)}
+            for form, accn, presentado, fin in filas if form in ANUALES and fin]
+
+
+def _indice(facts):
+    """{tag: [(unidad, hecho)]} de companyfacts y el conjunto de filings que la API ya incorporó."""
+    idx, accns = {}, set()
+    for tax, conceptos in facts.get("facts", {}).items():
+        for nombre, nodo in conceptos.items():
+            lista = [(unidad, h) for unidad, hechos in nodo.get("units", {}).items() for h in hechos]
+            idx[f"{tax}:{nombre}"] = lista
+            accns.update(h["accn"] for _, h in lista)
+    return idx, accns
+
+
+def _fila(symbol, cik, anual, idx, propios):
+    fila = {"symbol": symbol, "cik": cik, "sic": anual["sic"], "form": anual["form"], "fin": anual["fin"].isoformat(),
+            "presentado": anual["presentado"], "accn": anual["accn"]}
+    unidades, origenes, banderas = {}, set(), []
+    for campo, alternativas in CAMPOS.items():
+        r = _campo(idx, propios.get(campo, []) + alternativas, anual, campo in ABSOLUTOS)
+        fila[campo] = r[0] if r else None
+        if r:
+            unidades[campo] = r[1]
+            origenes.add(r[2])
+    moneda = next((unidades[c] for c in ("res_neto", "patrimonio", "ingresos") if c in unidades), None)
+    esperada = {c: "shares" for c in ACCIONES} | {c: f"{moneda}/shares" for c in POR_ACCION}
+    for campo, unidad in unidades.items():
+        if unidad != esperada.get(campo, moneda):
+            fila[campo] = None
+            banderas.append(f"moneda:{campo}")
+    if not (fila["sic"] == "" and fila["form"] == "10-K"):
+        fila["nii"] = None
+
+    ebit = fila["res_operativo"]
+    if ebit is None and fila["res_bruto"] is not None and fila["gastos_op"] is not None:
+        ebit = fila["res_bruto"] - fila["gastos_op"]
+    if ebit is None and fila["res_antes_imp"] is not None and fila["intereses"] is not None:
+        ebit = fila["res_antes_imp"] + fila["intereses"]
+        banderas.append("ebit_aprox")
+    fila["ebit"] = ebit
+    fila["ebitda"] = ebit + fila["da"] if ebit is not None and fila["da"] is not None else None
+    fila["fcf"] = (fila["flujo_operativo"] - fila["capex"]
+                   if fila["flujo_operativo"] is not None and fila["capex"] is not None else None)
+    if fila["deuda"] is not None and fila["caja"] is not None:
+        fila["deuda_neta"] = fila["deuda"] - fila["caja"]
+    else:
+        fila["deuda_neta"] = None
+    inv = fila["flujo_inversion"]
+    fila["hueco_inversion"] = round(1 - fila["capex"] / -inv, 3) if inv and inv < 0 and fila["capex"] else None
+    if fila["hueco_inversion"] is not None and fila["hueco_inversion"] > UMBRAL_HUECO:
+        banderas.append("hueco")
+    fila["moneda"] = moneda
+    fila["origen"] = "/".join(o for o in ORDEN_ORIGEN if o in origenes)
+    fila["faltan"] = ",".join(c for c in CORE if fila[c] is None)
+    fila["banderas"] = " ".join(banderas)
+    return fila
+
+
+def _campo(idx, alternativas, anual, absoluto):
+    """(valor, unidad, origen) de la primera alternativa completa; None si ninguna lo está."""
+    for requeridos, opcionales in alternativas:
+        partes = [_primero(idx, comp, anual) for comp in requeridos]
+        if any(p is None for p in partes):
+            continue
+        partes += [p for p in (_primero(idx, comp, anual) for comp in opcionales) if p is not None]
+        if len({p[1] for p in partes}) > 1:
+            continue
+        total = sum(abs(p[0]) if absoluto else p[0] for p in partes)
+        return total, partes[0][1], max((p[2] for p in partes), key=ORDEN_ORIGEN.index)
+    return None
+
+
+def _primero(idx, tags, anual):
+    """El primer tag con dato del anual mismo; si ninguno lo tiene, el primero que lo trae en un filing posterior."""
+    for original in (True, False):
+        for tag in tags:
+            hecho = _hecho(idx, tag, anual, original)
+            if hecho is not None:
+                return hecho
+    return None
+
+
+def _hecho(idx, tag, anual, original):
+    candidatos = []
+    for unidad, h in idx.get(tag, ()):
+        propio = h["accn"] == anual["accn"]
+        if original and not propio:
+            continue
+        coincide = propio if tag in POR_ACCN else _mismo_periodo(h, anual["fin"])
+        if coincide:
+            candidatos.append((not propio, h.get("filed", ""), unidad, h))
+    if not candidatos:
+        return None
+    no_propio, _, unidad, h = min(candidatos, key=lambda c: (c[0], c[1]))
+    val = float(h["val"])
+    if not no_propio and val and tag not in POR_ACCN:
+        # Un filing posterior con el mismo valor y el signo contrario corrige un error de etiquetado, no reexpresa:
+        # el 20-F 2021 de CIG etiquetó el resultado en -3.751 y los tres siguientes lo declaran +3.751.
+        for u, x in idx.get(tag, ()):
+            if u == unidad and x["accn"] != h["accn"] and _mismo_periodo(x, anual["fin"]) \
+                    and float(x["val"]) == -val:
+                return -val, unidad, "api-post"
+    return val, unidad, "api-post" if no_propio else h.get("origen", "api")
+
+
+def _mismo_periodo(h, fin):
+    try:
+        fin_h = date.fromisoformat(h["end"])
+        if abs((fin_h - fin).days) > TOL_FIN:
+            return False
+        return "start" not in h or 330 <= (fin_h - date.fromisoformat(h["start"])).days <= 400
+    except (KeyError, ValueError):
+        return False
+
+
+def _sec_json(url, archivo, refrescar):
+    ruta = os.path.join(CACHE, archivo)
+    if not refrescar and os.path.exists(ruta) and time.time() - os.path.getmtime(ruta) < DIAS_CACHE * 86400:
+        with open(ruta, encoding="utf-8") as f:
+            return json.load(f)
+    time.sleep(PAUSA_SEC)
+    resp = requests.get(url, headers=_SEC_HEADERS, timeout=60)
+    resp.raise_for_status()
+    data = resp.json()
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    return data
+
+
+def _xbrl_instancia(cik, accn):
+    """Ruta local del XBRL del filing (en un inline, el _htm.xml que extrae la SEC); None si el filing no tiene."""
+    ruta = os.path.join(CACHE, f"{accn}.xml")
+    if os.path.exists(ruta):
+        return ruta
+    carpeta = f"https://www.sec.gov/Archives/edgar/data/{cik}/{accn.replace('-', '')}"
+    indice = _sec_json(f"{carpeta}/index.json", f"{accn}_index.json", False)
+    nombres = [i["name"] for i in indice.get("directory", {}).get("item", [])]
+    elegido = next((n for n in nombres if n.endswith("_htm.xml")), None) or next(
+        (n for n in nombres if n.endswith(".xml") and n != "FilingSummary.xml"
+         and not n.endswith(("_cal.xml", "_def.xml", "_lab.xml", "_pre.xml"))), None)
+    if not elegido:
+        return None
+    time.sleep(PAUSA_SEC)
+    resp = requests.get(f"{carpeta}/{elegido}", headers=_SEC_HEADERS, timeout=180)
+    resp.raise_for_status()
+    with open(ruta, "wb") as f:
+        f.write(resp.content)
+    return ruta
+
+
+def _hechos_xbrl(ruta, anual):
+    """{tag: [(unidad, hecho)]} con los hechos numéricos sin dimensiones del XBRL, en la forma de companyfacts."""
+    raiz = ET.parse(ruta).getroot()
+    contextos, unidades, hechos = {}, {}, {}
+    for el in raiz:
+        local = el.tag.rpartition("}")[2] if isinstance(el.tag, str) else ""
+        if local == "context":
+            contextos[el.get("id")] = _contexto(el)
+        elif local == "unit":
+            unidades[el.get("id")] = _unidad(el)
+    for el in raiz:
+        ctx, unidad = contextos.get(el.get("contextRef")), unidades.get(el.get("unitRef"))
+        if ctx is None or unidad is None or not el.text:
+            continue
+        try:
+            val = float(el.text)
+        except ValueError:
+            continue
+        uri, _, local = el.tag[1:].partition("}")
+        hecho = dict(ctx, val=val, accn=anual["accn"], filed=anual["presentado"], origen="xbrl")
+        hechos.setdefault(f"{_prefijo(uri)}:{local}", []).append((unidad, hecho))
+    return hechos
+
+
+def _contexto(el):
+    """{start, end} o {end} del contexto; None si lleva dimensiones."""
+    datos = {}
+    for sub in el.iter():
+        local = sub.tag.rpartition("}")[2]
+        if local in ("segment", "scenario"):
+            return None
+        if local == "startDate":
+            datos["start"] = sub.text.strip()
+        elif local in ("endDate", "instant"):
+            datos["end"] = sub.text.strip()
+    return datos
+
+
+def _unidad(el):
+    """Moneda (BRL), "shares", "pure" o un cociente con el nombre de companyfacts (BRL/shares); None si no se lee."""
+    num = next((s for s in el.iter() if s.tag.endswith("}unitNumerator")), None)
+    den = next((s for s in el.iter() if s.tag.endswith("}unitDenominator")), None)
+    nodos = (num, den) if num is not None and den is not None else (el,)
+    medidas = [[m.text.strip().rpartition(":")[2] for m in n.iter() if m.tag.endswith("}measure") and m.text]
+               for n in nodos]
+    return "/".join(m[0] for m in medidas) if all(len(m) == 1 for m in medidas) else None
+
+
+def _prefijo(uri):
+    return next((prefijo for clave, prefijo in PREFIJOS if clave in uri), "ext")
+
+
+def _descarga(tickers, desde, actions=False):
+    if not tickers:
+        return pd.DataFrame()
+    inicio = (pd.Timestamp(desde) - pd.Timedelta(days=10)).strftime("%Y-%m-%d")
+    return yf.download(" ".join(tickers), start=inicio, auto_adjust=False, actions=actions, progress=False,
+                       threads=False)
+
+
+def _serie(df, campo, ticker):
+    try:
+        serie = df[campo][ticker] if isinstance(df.columns, pd.MultiIndex) else df[campo]
+    except KeyError:
+        return pd.Series(dtype=float)
+    return serie.dropna()
+
+
+def _al_dia(serie, dia):
+    """Último valor hasta `dia` inclusive; el último de la serie si `dia` es None."""
+    tramo = serie if dia is None else serie[serie.index <= pd.Timestamp(dia)]
+    return float(tramo.iloc[-1]) if len(tramo) else None
+
+
+def _fx(fx_df, desde, hacia, dia):
+    if not desde or not hacia:
+        return None
+    if desde == hacia:
+        return 1.0
+    return _al_dia(_serie(fx_df, "Close", f"{desde}{hacia}=X"), dia)
+
+
+def _fx_promedio(fx_df, desde, hacia, fin):
+    """Promedio del tipo de cambio en el ejercicio que cierra en `fin`; None si la serie no cubre el año."""
+    if not desde or not hacia:
+        return None
+    if desde == hacia:
+        return 1.0
+    serie = _serie(fx_df, "Close", f"{desde}{hacia}=X")
+    fin = pd.Timestamp(fin)
+    inicio = fin - pd.DateOffset(years=1)
+    if not len(serie) or serie.index[0] > inicio + pd.Timedelta(days=TOL_FIN):
+        return None
+    return float(serie[(serie.index > inicio) & (serie.index <= fin)].mean())
+
+
+def _ajuste_split(splits, desde, hasta, acciones, acciones_ult):
+    """(factor aplicado, factor del precio) para las acciones del anual. Un split de las acciones ordinarias mueve el
+    conteo entre anuales y se aplica; un cambio de la relación ADR/acción, o un spin-off que yfinance registra como
+    split, también llega como split del precio, pero las acciones de la SEC no cambian, y no se aplica."""
+    tramo = splits[(splits.index > pd.Timestamp(desde)) & (splits.index <= pd.Timestamp(hasta))]
+    k = float(tramo[tramo > 0].prod()) if len(tramo) else 1.0
+    if k == 1.0:
+        return 1.0, 1.0
+    salto = acciones_ult / acciones
+    return (k if abs(math.log(salto / k)) < abs(math.log(salto)) else 1.0), k
+
+
+def _ratios(fila, mcap, fx):
+    def div(a, b):
+        return a / b if a is not None and b else None
+
+    def positivo(x):
+        return x if x is not None and x > 0 else None
+
+    def suma(*xs):
+        return sum(xs) if all(x is not None for x in xs) else None
+
+    neto, patrimonio = positivo(fila["res_neto"]), positivo(fila["patrimonio"])
+    ingresos, ebitda = positivo(fila["ingresos"]), positivo(fila["ebitda"])
+    mcap_balance = mcap / fx if mcap and fx else None
+    ev = suma(mcap_balance, fila["deuda_neta"])
+    tasa = div(fila["impuestos"], fila["res_antes_imp"])
+    capital = suma(fila["deuda_neta"], fila["patrimonio"])
+    nopat = fila["ebit"] * (1 - min(max(tasa, 0.0), 0.5)) if fila["ebit"] is not None and tasa is not None else None
+    return {
+        "pe": div(mcap_balance, neto),
+        "pb": div(mcap_balance, patrimonio),
+        "fcf_yield": div(fila["fcf"], mcap_balance),
+        "div_yield": div(fila["dividendos"], mcap_balance),
+        "payout": div(fila["dividendos"], neto),
+        "payout_fcf": div(fila["dividendos"], positivo(fila["fcf"])),
+        "dn_ebitda": div(fila["deuda_neta"], ebitda),
+        "cob_intereses": div(fila["ebit"], positivo(fila["intereses"])),
+        "roe": div(fila["res_neto"], patrimonio),
+        "ev_ebitda": div(ev, ebitda),
+        "ev_ventas": div(ev, ingresos),
+        "roic": div(nopat, positivo(capital)),
+        "roa": div(fila["res_neto"], positivo(fila["activos"])),
+        "margen_ebitda": div(fila["ebitda"], ingresos),
+    }
+
+
+def _linea_tv(valores, declarado, calculo, calculados):
+    """(valor, marca) de una línea de LINEAS_TV: lo declarado sin marca; si falta, el cálculo con "*"."""
+    if declarado and valores.get(declarado) is not None:
+        return valores[declarado], "*" if declarado in calculados else ""
+    if isinstance(calculo, str):
+        return valores.get(calculo), "*" if valores.get(calculo) is not None else ""
+    if calculo and all(valores.get(c) is not None for c in calculo):
+        return valores[calculo[0]] - valores[calculo[1]], "*"
+    return None, ""
+
+
+def _num(x):
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(v) else v
+
+
+def _m(x):
+    return "—" if x is None else f"{x / 1e6:,.0f}"
+
+
+def _x(x, dec):
+    return "—" if x is None else f"{x:.{dec}f}"
+
+
+def _p(x):
+    return "—" if x is None else f"{x * 100:.1f}%"
+
+
+def _tv(x):
+    """Como lo muestra TradingView: 2 decimales con sufijo T/B/M/K; el BPA, sin sufijo."""
+    if x is None:
+        return "—"
+    escala = next(((d, s) for d, s in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")) if abs(x) >= d), (1, ""))
+    return f"{x / escala[0]:.2f}{escala[1]}"
+
+
+if __name__ == "__main__":
+    main()

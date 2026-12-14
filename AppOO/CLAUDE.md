@@ -384,6 +384,20 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   historial; `trailingAnnualDividendRate` es `DEFAULT NULL`, no el `'0'` de `market`; `val_cobertura` NULL es
   cobertura infinita (la trampa queda en `val_motivos`) o no medida; `fx_balance` NULL es misma moneda o sin tasa, y
   en los dos casos el componente no se convirtió.
+- **`radar_version` dice con qué fuente se calcularon los ejes:** 1 = Yahoo, 2 = estados de la SEC. Sin ella la serie
+  de cada eje cambia de definición el día de la migración y nada lo marca. Todas las filas son 1 hasta que el paso 6
+  de `10-Memoria/idea-valoracion-sec.md` migre el primer eje.
+
+**`valoracion_sec`**
+
+- **Un anual de la SEC por símbolo y ejercicio** (`uq_valoracion_sec(symbol, fin)`), con los importes en la moneda de
+  los estados (`moneda`). Precio, `mcap` y múltiplos se miden al cierre del ejercicio (`fin`), con `fx_fin`, como los
+  publica TradingView. `presentado` es desde cuándo la foto semanal puede usar ese anual. Una reexpresión pisa la
+  fila: lo que se vio queda en la foto semanal.
+- **`sic` vacío es un dato:** sin código y con `form` 10-K es una BDC; NULL es "no leído". `nii` se llena solo en una
+  BDC, porque los aseguradores usan la misma etiqueta para su resultado de inversiones.
+- **Hoy la escribe solo `AppTest/poc_valoracion_sec.py --guardar`**, con la cartera de Stock. `faltan` lista lo que
+  la SEC no trajo y `banderas` marca `hueco`, `moneda:campo` y `ebit_aprox`.
 
 **13F, órdenes y alertas**
 
@@ -569,6 +583,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `Class_AsesorIA`, `Chatbot` (vistas, `_enviar`) | `20-Proyecto/design-agente-ia.md` § "Asistente de Inversión (Chat)" |
 | `trailingAnnualDividendRate`, `freeCashflow`, `totalDebt`, o cualquier cociente contra `lastPrice`/`marketCap` | sección "Moneda de los datos de Yahoo" en este archivo + `20-Proyecto/plan-valoracion.md` § 0.5 y § 0.6 |
 | `valoracion_radar`, `sync_valoracion_semanal`, `Agente_ValoracionSemanal`, tabla `valoracion_historia` | `20-Proyecto/plan-valoracion.md` (Estado, § 5 y § 9) |
+| `poc_valoracion_sec.py`, `insert_valoracion_sec`, tabla `valoracion_sec`, `valoracion_historia.radar_version` | `10-Memoria/idea-valoracion-sec.md` + "Columnas con semántica propia" en este archivo |
 | `sync_market`, `cleanup_market`, `_motivo_fuera_de_universo`, `dividendo_maduro`, `Agente_CleanupMarket`, `MarketScreen.delete`, `market_salidas` | sección "Universo de `market`" en este archivo + `20-Proyecto/spec-consenso.md` § "Limpieza" |
 | `version.py`, `buildExe.bat`, `AppTest/export_hijo.bat`, `AppTest/build_setup_hijo.bat` | `20-Proyecto/ref-release.md` + sección "Procedimiento de release" en este archivo |
 | Cualquier hallazgo de la revisión Opus (H1–H10) | `30-Gestion/resultado-revision-opus-preservation-gainscapture.md` + `30-Gestion/BACKLOG.md` |

@@ -1353,8 +1353,6 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         """Upsert de la foto semanal en valoracion_historia. filas = dicts con las columnas de la tabla.
 
         Si el agente corre dos veces el mismo día, la segunda foto reescribe la primera (`uq_valoracion_historia`)."""
-        if not filas:
-            return 0
         cols = (
             "account", "symbol", "fecha", "encartera", "sector", "industry", "precio",
             "eje_valor", "eje_futuro", "eje_pasado", "eje_salud", "eje_dividendo",
@@ -1364,28 +1362,25 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
             "returnOnAssets", "operatingMargins", "revenueGrowth", "earningsGrowth", "totalDebt", "freeCashflow",
             "marketCap", "targetMeanPrice", "inst_score", "fh_count", "currency", "financialCurrency", "fx_balance",
         ) + _COLS_HISTORIA_EMPRESA
-        clave = ("account", "symbol", "fecha")
-        conn = self._conectar(tabla="insert.valoracion_historia")
-        cursor = None
-        try:
-            cursor = conn.cursor()
-            cursor.executemany(
-                "INSERT INTO valoracion_historia ({}) VALUES ({}) ON DUPLICATE KEY UPDATE {}".format(
-                    ", ".join(cols),
-                    ", ".join(["%s"] * len(cols)),
-                    ", ".join(f"{c}=VALUES({c})" for c in cols if c not in clave),
-                ),
-                [tuple(f.get(c) for c in cols) for f in filas],
-            )
-            conn.commit()
-            return cursor.rowcount
-        except (Exception, connect.Error) as error:
-            _logger.error(f"[Mysql::insert_valoracion_historia]: {error}")
-            return 0
-        finally:
-            if cursor:
-                cursor.close()
-            conn.close()
+        return self._upsert("valoracion_historia", cols, ("account", "symbol", "fecha"), filas)
+
+    def insert_valoracion_sec(self, filas: list) -> int:
+        """Upsert de los anuales de la SEC en valoracion_sec. filas = dicts con las columnas de la tabla.
+
+        Los importes van en la moneda de los estados (`moneda`); `precio` y `mcap`, en la de cotización, al cierre
+        del ejercicio (`fin`). Volver a cargar un ejercicio reescribe su fila (`uq_valoracion_sec`). El retorno es
+        el rowcount del upsert: sirve para detectar el fallo (0), no para contar filas."""
+        cols = (
+            "symbol", "cik", "sic", "fin", "form", "accn", "presentado", "moneda", "moneda_cotizacion", "fx_prom",
+            "fx_fin", "ingresos", "costo_ventas", "res_bruto", "gastos_op", "res_operativo", "res_antes_imp",
+            "part_asociadas", "impuestos", "minoritarios", "discontinuadas", "res_neto", "nii", "div_preferentes",
+            "neto_comunes", "neto_diluido", "bpa", "bpa_diluido", "acciones_prom", "acciones_dil", "da", "intereses",
+            "flujo_operativo", "flujo_inversion", "capex", "dividendos", "caja", "deuda", "patrimonio", "activos",
+            "acciones", "ebit", "ebitda", "fcf", "deuda_neta", "hueco_inversion", "precio", "mcap", "pe", "pb",
+            "fcf_yield", "div_yield", "payout", "payout_fcf", "dn_ebitda", "cob_intereses", "roe", "ev_ebitda",
+            "ev_ventas", "roic", "roa", "margen_ebitda", "origen", "banderas", "faltan",
+        )
+        return self._upsert("valoracion_sec", cols, ("symbol", "fin"), filas)
 
     def load_radar(self, account, symbol=None, fotos=1, universo=False, columnas=None) -> list:
         """Ejes del radar de las últimas `fotos` fechas de `valoracion_historia`, sin calcular nada.
@@ -1427,6 +1422,34 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         except (Exception, connect.Error) as error:
             _logger.error(f"[Mysql::load_radar]: {error}")
             return []
+        finally:
+            if cursor:
+                cursor.close()
+            conn.close()
+
+    def _upsert(self, tabla, cols, clave, filas) -> int:
+        """INSERT ... ON DUPLICATE KEY UPDATE de `filas` (dicts) en `tabla`: actualiza todo lo que no es `clave`.
+        Devuelve el rowcount (1 por insert, 2 por update) o 0 si no hay filas o la BD falla."""
+        if not filas:
+            return 0
+        conn = self._conectar(tabla=f"insert.{tabla}")
+        cursor = None
+        try:
+            cursor = conn.cursor()
+            cursor.executemany(
+                "INSERT INTO {} ({}) VALUES ({}) ON DUPLICATE KEY UPDATE {}".format(
+                    tabla,
+                    ", ".join(cols),
+                    ", ".join(["%s"] * len(cols)),
+                    ", ".join(f"{c}=VALUES({c})" for c in cols if c not in clave),
+                ),
+                [tuple(f.get(c) for c in cols) for f in filas],
+            )
+            conn.commit()
+            return cursor.rowcount
+        except (Exception, connect.Error) as error:
+            _logger.error(f"[Mysql::_upsert {tabla}]: {error}")
+            return 0
         finally:
             if cursor:
                 cursor.close()
