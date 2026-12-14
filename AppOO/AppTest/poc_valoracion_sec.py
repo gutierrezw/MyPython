@@ -105,6 +105,16 @@ INSTRUMENTOS_CP = (("us-gaap:LongTermDebtCurrent",), ("us-gaap:ShortTermBorrowin
                    ("us-gaap:ConvertibleNotesPayableCurrent", "us-gaap:ConvertibleDebtCurrent"),
                    ("us-gaap:SecuredDebtCurrent",), ("us-gaap:OtherLongTermDebtCurrent",))
 
+# Deuda IFRS en dos partes, para quien no declara ifrs-full:Borrowings o lo declara mal (PROPIOS). El total corriente
+# ya incluye el corto plazo, que se suma solo a la porción corriente del largo plazo: PBR lo declara dentro del total
+# (2019: 4.469 con 2.206 adentro) y TU aparte de la porción (2025: 3.102 + 920).
+IFRS_LP = ("ifrs-full:NoncurrentPortionOfNoncurrentBorrowings", "ifrs-full:NoncurrentBorrowings",
+           "ifrs-full:LongtermBorrowings")
+IFRS_PARTES = [((IFRS_LP, ("ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings",)), ()),
+               ((IFRS_LP,), (("ifrs-full:CurrentPortionOfNoncurrentBorrowings",
+                              "ifrs-full:CurrentPortionOfLongtermBorrowings"),
+                             ("ifrs-full:CurrentBorrowings", "ifrs-full:ShorttermBorrowings")))]
+
 # Cada campo es una lista de alternativas (requeridos, opcionales[, bandera]). Cada componente es una tupla de
 # etiquetas: vale la primera que tenga dato. Una alternativa vale si están todos sus requeridos, y los opcionales suman
 # si están; sin requeridos, vale con cualquiera de sus opcionales. La bandera marca la fila que tomó esa alternativa.
@@ -181,12 +191,10 @@ CAMPOS = {
          (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",))),
         ((("us-gaap:LongTermDebt",),), (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",))),
         ((("us-gaap:LongTermDebtNoncurrent",),), (("us-gaap:ShortTermBorrowings",),)),
+        # En IFRS el total va antes que las partes: el total corriente de RIO es la línea de préstamos y otros pasivos
+        # financieros, y Borrowings cuadra con el largo plazo + ShorttermBorrowings en los 10 años
         ((("ifrs-full:Borrowings",),), ()),
-        ((("ifrs-full:NoncurrentPortionOfNoncurrentBorrowings", "ifrs-full:NoncurrentBorrowings",
-           "ifrs-full:LongtermBorrowings"),),
-         (("ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings", "ifrs-full:CurrentBorrowings",
-           "ifrs-full:CurrentPortionOfNoncurrentBorrowings", "ifrs-full:CurrentPortionOfLongtermBorrowings"),
-          ("ifrs-full:ShorttermBorrowings",))),
+        *IFRS_PARTES,
         # Con el arrendamiento financiero: AT&T hasta 2018, KHC, AMT, VST
         ((("us-gaap:LongTermDebtAndCapitalLeaseObligations",), ("us-gaap:DebtCurrent",)), ()),
         ((("us-gaap:LongTermDebtAndCapitalLeaseObligations",),
@@ -209,7 +217,14 @@ CAMPOS = {
 # Etiquetas propias de una empresa, que la API no trae: se leen del XBRL de cada anual. Van antes que las estándar,
 # así que si están en el ejercicio, mandan. Se agregan cuando el detector marca "hueco" y se identifica la etiqueta.
 PROPIOS = {
+    # Dividendos y JCP pagados, con etiqueta propia como CIG. Es la caja del ejercicio: el pago de diciembre de 2025
+    # (9.690 en el cuarto trimestre) cae en 2025, que suma 20.464, y 2024 queda en 4.056. La deuda va por partes: en
+    # 2020–2022 Borrowings es un saldo que no es su deuda (43.125 contra 2.788 + 983 en 2022)
+    "ABEV": {"deuda": IFRS_PARTES,
+             "dividendos": [((("ext:DividendsAndInterestPaidOnShareholdersEquity",),), ())]},
+    # La deuda va por partes: Borrowings 2020 es 2.310 en una serie de 15.000, y en el resto cuadra con las partes
     "CIG": {
+        "deuda": IFRS_PARTES,
         "capex": [((("ext:ContractAssetsDistributionOfGasAndEnergyInfrastructure",),),
                    (("ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
                     ("ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities",)))],
