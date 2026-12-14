@@ -14,8 +14,13 @@ Por cada acción de la cartera de Stock:
 
 Un campo sin dato queda vacío y el ratio que lo usa no se calcula. Capex: en US-GAAP solo PP&E (las licencias de
 espectro de un telco no entran, como en Yahoo); en IFRS PP&E + intangibles, donde viven el software y la
-infraestructura de una concesión. Deuda: financiera, sin arrendamientos (Yahoo los suma). El NII se lee solo en una
-BDC (sic vacío en submissions y 10-K): los aseguradores usan la misma etiqueta para su resultado de inversiones.
+infraestructura de una concesión. Deuda: financiera, sin el arrendamiento operativo (Yahoo lo suma); el financiero
+entra solo si la empresa lo declara junto con la deuda. Quien no declara un total la tiene sumada por instrumento
+(bandera "deuda_suma"): le falta la deuda que la empresa informa solo con dimensiones, por contraparte o por
+instrumento. Con el balance leído y ningún saldo con nombre de deuda, ni en companyfacts ni en el XBRL del anual con
+sus dimensiones, la deuda es 0 con la bandera "sin_deuda". Si hay alguno y el mapeo no lo lee, o lo lee en 0, queda
+NULL con "deuda_sin_leer"; NULL sin bandera es que no se leyó el balance. El NII se lee solo en una BDC (sic vacío en
+submissions y 10-K): los aseguradores usan la misma etiqueta para su resultado de inversiones.
 
 La fila "hoy" es el último ejercicio valuado a la capitalización de hoy, y es la que se compara con market (Yahoo).
 Yahoo usa 12 meses móviles: en un emisor que presenta 10-Q la diferencia es esperable.
@@ -41,6 +46,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -75,9 +81,33 @@ POR_ACCION = {"bpa", "bpa_diluido"}
 POR_ACCN = {"dei:EntityCommonStockSharesOutstanding"}
 PREFIJOS = (("fasb.org/us-gaap", "us-gaap"), ("ifrs-full", "ifrs-full"), ("xbrl.sec.gov/dei", "dei"),
             ("fasb.org/srt", "srt"))
+# Un saldo con este nombre, en cualquier taxonomía, es indicio de deuda: si hay uno distinto de 0, la deuda no se
+# puede dar por 0 aunque el mapeo no la lea. Ante la duda el nombre cuenta como deuda: el error caro es el 0 falso.
+DEUDA_TAG = re.compile(r"Debt|Borrowing|Loan|Notes|Bond|Debenture|LineOfCredit|CommercialPaper", re.I)
+NO_DEUDA_TAG = re.compile(r"Receivable|Securities|Investment|Capacity|Asset|Allowance|Doubtful|Exposure|Commitment|"
+                          r"Guarantee", re.I)
 
-# Cada campo es una lista de alternativas (requeridos, opcionales). Cada componente es una tupla de etiquetas: vale
-# la primera que tenga dato. Una alternativa vale si están todos sus requeridos; los opcionales suman si están.
+# Deuda por instrumento, para quien no declara un total. Del mismo instrumento, la parte no corriente va antes que el
+# total, porque la corriente se suma aparte. LineOfCredit cede ante ShortTermBorrowings: hay quien declara en ella el
+# tamaño de la línea y no lo usado (CRNT: línea de 40, usado 14,6 en 2019).
+INSTRUMENTOS_LP = (("us-gaap:SeniorLongTermNotes", "us-gaap:SeniorNotes"),
+                   ("us-gaap:UnsecuredLongTermDebt", "us-gaap:UnsecuredDebt"),
+                   ("us-gaap:SecuredLongTermDebt", "us-gaap:SecuredDebt"),
+                   ("us-gaap:LongTermLoansFromBank",),
+                   ("us-gaap:ConvertibleDebtNoncurrent", "us-gaap:ConvertibleLongTermNotesPayable",
+                    "us-gaap:ConvertibleSubordinatedDebtNoncurrent"),
+                   ("us-gaap:OtherLongTermDebtNoncurrent",),
+                   ("us-gaap:LongTermLineOfCredit",),
+                   ("us-gaap:NotesPayable", "us-gaap:LongTermNotesPayable"))
+INSTRUMENTOS_CP = (("us-gaap:LongTermDebtCurrent",), ("us-gaap:ShortTermBorrowings", "us-gaap:LineOfCredit"),
+                   ("us-gaap:CommercialPaper",),
+                   ("us-gaap:SeniorNotesCurrent",),
+                   ("us-gaap:ConvertibleNotesPayableCurrent", "us-gaap:ConvertibleDebtCurrent"),
+                   ("us-gaap:SecuredDebtCurrent",), ("us-gaap:OtherLongTermDebtCurrent",))
+
+# Cada campo es una lista de alternativas (requeridos, opcionales[, bandera]). Cada componente es una tupla de
+# etiquetas: vale la primera que tenga dato. Una alternativa vale si están todos sus requeridos, y los opcionales suman
+# si están; sin requeridos, vale con cualquiera de sus opcionales. La bandera marca la fila que tomó esa alternativa.
 CAMPOS = {
     "ingresos": [((("us-gaap:Revenues", "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
                     "us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax", "us-gaap:SalesRevenueNet",
@@ -157,6 +187,15 @@ CAMPOS = {
          (("ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings", "ifrs-full:CurrentBorrowings",
            "ifrs-full:CurrentPortionOfNoncurrentBorrowings", "ifrs-full:CurrentPortionOfLongtermBorrowings"),
           ("ifrs-full:ShorttermBorrowings",))),
+        # Con el arrendamiento financiero: AT&T hasta 2018, KHC, AMT, VST
+        ((("us-gaap:LongTermDebtAndCapitalLeaseObligations",), ("us-gaap:DebtCurrent",)), ()),
+        ((("us-gaap:LongTermDebtAndCapitalLeaseObligations",),
+          ("us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent",)),
+         (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",))),
+        # Bonos y préstamos, cada uno con su parte corriente: Unilever hasta 2021
+        ((("ifrs-full:BondsIssued",),), (("ifrs-full:LoansReceived",),)),
+        ((("us-gaap:DebtCurrent",),), INSTRUMENTOS_LP, "deuda_suma"),
+        ((), INSTRUMENTOS_LP + INSTRUMENTOS_CP, "deuda_suma"),
     ],
     "patrimonio": [((("us-gaap:StockholdersEquity",
                       "us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
@@ -179,6 +218,20 @@ PROPIOS = {
         # que es neto de otros ingresos operativos y en 2024 da negativo por la venta de activos.
         "gastos_op": [((("ext:TotalOperatingExpenses",),), ())],
     },
+    # Desde 2022 la deuda va solo con etiqueta propia (DebtContracts en 2022): préstamos y bonos, corriente y no
+    # corriente, sin el arrendamiento (GrossDebt lo suma) ni las debentures participativas. 2025 trae solo las dos
+    # partes. Antes, las dos partes de IFRS: ifrs-full:Borrowings suma el arrendamiento en 2021 y 2022 (13.782 contra
+    # 12.180 en 2021)
+    "VALE": {"deuda": [((("ext:LoansAndBorrowings", "ext:DebtContracts"),), ()),
+                       ((("ext:LoansBorrowingsAndNonCurrent",), ("ext:LoansBorrowingsAndCurrent",)), ()),
+                       ((("ifrs-full:LongtermBorrowings",),
+                         ("ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings",)), ())]},
+    # Sin total: la parte corriente de los préstamos bancarios va con etiqueta propia desde 2020 (antes DebtCurrent o
+    # ShortTermBorrowings), y la suma genérica no suma las notas corrientes cuando hay DebtCurrent
+    "BABA": {"deuda": [((), (("ext:BankBorrowingsCurrent", "us-gaap:DebtCurrent", "us-gaap:ShortTermBorrowings"),
+                             ("us-gaap:SeniorNotesCurrent",), ("us-gaap:LongTermLoansFromBank",),
+                             ("us-gaap:SeniorLongTermNotes",), ("us-gaap:ConvertibleDebtNoncurrent",)),
+                        "deuda_suma")]},
 }
 
 # Estado de resultados de TradingView, en su orden: (etiqueta, campo declarado, cálculo). El cálculo vale cuando el
@@ -486,6 +539,8 @@ def _fila(symbol, cik, anual, idx, propios):
         if r:
             unidades[campo] = r[1]
             origenes.add(r[2])
+            if r[3]:
+                banderas.append(r[3])
     moneda = next((unidades[c] for c in ("res_neto", "patrimonio", "ingresos") if c in unidades), None)
     esperada = {c: "shares" for c in ACCIONES} | {c: f"{moneda}/shares" for c in POR_ACCION}
     for campo, unidad in unidades.items():
@@ -494,6 +549,18 @@ def _fila(symbol, cik, anual, idx, propios):
             banderas.append(f"moneda:{campo}")
     if not (fila["sic"] == "" and fila["form"] == "10-K"):
         fila["nii"] = None
+    # Con el balance leído, una deuda vacía o en 0 se confirma: 0 medido si no hay ningún saldo de deuda; si lo hay, el
+    # mapeo no lo leyó y queda vacía (UUUU 2019: LongTermDebt 0 y la parte corriente en 16,9). Los saldos con
+    # dimensiones cuentan solo si no se leyó un total: el detalle de una nota no desmiente el 0 del balance (CHPT 2022,
+    # con un préstamo de 2018 ya cancelado). Sin balance, nada se leyó y queda vacía
+    if fila["deuda"] == 0 or fila["deuda"] is None and fila["activos"] is not None:
+        sin_total = fila["deuda"] is None or "deuda_suma" in banderas
+        if _declara_deuda(idx, anual) or sin_total and _declara_deuda_xbrl(cik, anual):
+            fila["deuda"] = None
+            banderas.append("deuda_sin_leer")
+        elif fila["deuda"] is None:
+            fila["deuda"] = 0.0
+            banderas.append("sin_deuda")
 
     ebit = fila["res_operativo"]
     if ebit is None and fila["res_bruto"] is not None and fila["gastos_op"] is not None:
@@ -521,17 +588,41 @@ def _fila(symbol, cik, anual, idx, propios):
 
 
 def _campo(idx, alternativas, anual, absoluto):
-    """(valor, unidad, origen) de la primera alternativa completa; None si ninguna lo está."""
-    for requeridos, opcionales in alternativas:
+    """(valor, unidad, origen, bandera) de la primera alternativa completa; None si ninguna lo está."""
+    for requeridos, opcionales, *bandera in alternativas:
         partes = [_primero(idx, comp, anual) for comp in requeridos]
         if any(p is None for p in partes):
             continue
-        partes += [p for p in (_primero(idx, comp, anual) for comp in opcionales) if p is not None]
-        if len({p[1] for p in partes}) > 1:
+        for p in (_primero(idx, comp, anual) for comp in opcionales):
+            # El mismo saldo con dos etiquetas se cuenta una vez: DLR 2019 declara sus notas como SeniorNotes y como
+            # UnsecuredDebt, CRNT 2016 su línea como LineOfCredit y como ShortTermBorrowings
+            if p is not None and not (p[0] and any(p[0] == q[0] for q in partes)):
+                partes.append(p)
+        if not partes or len({p[1] for p in partes}) > 1:
             continue
         total = sum(abs(p[0]) if absoluto else p[0] for p in partes)
-        return total, partes[0][1], max((p[2] for p in partes), key=ORDEN_ORIGEN.index)
+        return total, partes[0][1], max((p[2] for p in partes), key=ORDEN_ORIGEN.index), next(iter(bandera), None)
     return None
+
+
+def _declara_deuda(idx, anual):
+    """True si al cierre del ejercicio hay algún saldo en moneda con nombre de deuda y distinto de 0, en cualquier
+    taxonomía, la propia de la empresa incluida."""
+    for tag, hechos in idx.items():
+        if not DEUDA_TAG.search(tag) or NO_DEUDA_TAG.search(tag):
+            continue
+        for unidad, h in hechos:
+            if "start" not in h and len(unidad) == 3 and unidad.isupper() and float(h["val"]) \
+                    and _mismo_periodo(h, anual["fin"]):
+                return True
+    return False
+
+
+def _declara_deuda_xbrl(cik, anual):
+    """_declara_deuda sobre el XBRL del anual con sus hechos con dimensiones: la deuda que se informa solo por
+    contraparte o por instrumento (CTRM 2024) no llega a companyfacts ni a los hechos sin dimensiones."""
+    ruta = _xbrl_instancia(cik, anual["accn"])
+    return ruta is not None and _declara_deuda(_hechos_xbrl(ruta, anual, dimensiones=True), anual)
 
 
 def _primero(idx, tags, anual):
@@ -612,14 +703,15 @@ def _xbrl_instancia(cik, accn):
     return ruta
 
 
-def _hechos_xbrl(ruta, anual):
-    """{tag: [(unidad, hecho)]} con los hechos numéricos sin dimensiones del XBRL, en la forma de companyfacts."""
+def _hechos_xbrl(ruta, anual, dimensiones=False):
+    """{tag: [(unidad, hecho)]} con los hechos numéricos del XBRL, en la forma de companyfacts: sin dimensiones, salvo
+    que se pidan (y entonces sin decir cuáles)."""
     raiz = ET.parse(ruta).getroot()
     contextos, unidades, hechos = {}, {}, {}
     for el in raiz:
         local = el.tag.rpartition("}")[2] if isinstance(el.tag, str) else ""
         if local == "context":
-            contextos[el.get("id")] = _contexto(el)
+            contextos[el.get("id")] = _contexto(el, dimensiones)
         elif local == "unit":
             unidades[el.get("id")] = _unidad(el)
     for el in raiz:
@@ -636,12 +728,12 @@ def _hechos_xbrl(ruta, anual):
     return hechos
 
 
-def _contexto(el):
-    """{start, end} o {end} del contexto; None si lleva dimensiones."""
+def _contexto(el, dimensiones):
+    """{start, end} o {end} del contexto; None si lleva dimensiones y no se piden."""
     datos = {}
     for sub in el.iter():
         local = sub.tag.rpartition("}")[2]
-        if local in ("segment", "scenario"):
+        if local in ("segment", "scenario") and not dimensiones:
             return None
         if local == "startDate":
             datos["start"] = sub.text.strip()
