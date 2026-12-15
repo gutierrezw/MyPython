@@ -271,6 +271,22 @@ PROPIOS = {
     # euros (460 M CAD, declarado también en 316 M EUR) y suman 921 M contra 80.838 M
     "ENB": {"deuda": [((("us-gaap:LongTermDebt",),),
                        (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",)))]},
+    # Los convertibles van en su propia línea del balance, fuera de LongTermDebt (2021: 320,7 M contra 223,2 M sin
+    # ellos). Desde 2019 el resto de la deuda lleva etiqueta propia. 2018 va primero, con DebtCurrent (91,1 M): la
+    # etiqueta propia le llega del 10-K 2019, y esa ruta toma LongTermDebtCurrent (16,8 M) y suma 80,2 M
+    "PLUG": {"deuda": [((("us-gaap:LongTermDebtNoncurrent",), ("us-gaap:DebtCurrent",)),
+                        (("us-gaap:ConvertibleLongTermNotesPayable",),)),
+                       ((("ext:LongTermDebtNonCurrentExcludingConvertibleNotes",),),
+                        (("ext:LongTermDebtCurrentMaturitiesExcludingConvertibleDebt", "us-gaap:LongTermDebtCurrent"),
+                         ("us-gaap:ConvertibleLongTermNotesPayable",), ("us-gaap:ConvertibleNotesPayableCurrent",)))]},
+    # En 2021 y 2022 las debentures convertibles van en su propia línea, fuera de LongTermDebtNoncurrent (667,6 M en
+    # 2021, que suma 880,4 M contra 212,8 M sin ellas); us-gaap:ConvertibleDebt no, porque un filing posterior la
+    # declara para 2026. Desde 2023 no hay total: la suma por instrumento va antes que las estándar, porque el
+    # LongTermDebtNoncurrent de 2026 es solo el préstamo garantizado (120,4 M de 226,9 M)
+    "TLRY": {"deuda": [((("us-gaap:LongTermDebtNoncurrent",),
+                         ("ext:ConvertibleDebenturesNoncurrent",)),
+                        (("us-gaap:LongTermDebtCurrent",), ("us-gaap:ShortTermBorrowings",))),
+                       ((), INSTRUMENTOS_LP + INSTRUMENTOS_CP, "deuda_suma")]},
 }
 
 # Marcas de la auditoría revisadas: el dato es correcto y no se vuelven a poner. (symbol, marca): (ejercicios, motivo)
