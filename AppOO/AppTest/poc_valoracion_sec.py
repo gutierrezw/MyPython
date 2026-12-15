@@ -24,8 +24,9 @@ submissions y 10-K): los aseguradores usan la misma etiqueta para su resultado d
 
 Auditoría (capa 1): cada corrida marca en banderas lo que hay que mirar, y el resumen lo lista con los valores.
 "ruta:campo" es que otra alternativa del campo lee bastante más que la elegida: al total le falta algo, o la otra
-ruta suma de más. "salto:campo" es un ejercicio que se aleja de sus dos vecinos en la serie del símbolo. Lo revisado
-y correcto va en REVISADOS y no se vuelve a marcar.
+ruta suma de más. "salto:campo" es un ejercicio que se aleja de sus dos vecinos en la serie del símbolo.
+"nosuma:deuda" es que las líneas con nombre de deuda del balance del anual (su linkbase de cálculo) suman bastante más
+que la deuda leída: al mapeo le falta una línea. Lo revisado y correcto va en REVISADOS y no se vuelve a marcar.
 
 La fila "hoy" es el último ejercicio valuado a la capitalización de hoy, y es la que se compara con market (Yahoo).
 Yahoo usa 12 meses móviles: en un emisor que presenta 10-Q la diferencia es esperable.
@@ -100,6 +101,20 @@ PREFIJOS = (("fasb.org/us-gaap", "us-gaap"), ("ifrs-full", "ifrs-full"), ("xbrl.
 DEUDA_TAG = re.compile(r"Debt|Borrowing|Loan|Notes|Bond|Debenture|LineOfCredit|CommercialPaper", re.I)
 NO_DEUDA_TAG = re.compile(r"Receivable|Securities|Investment|Capacity|Asset|Allowance|Doubtful|Exposure|Commitment|"
                           r"Guarantee", re.I)
+# Marca "nosuma:deuda", medida en la cartera el 2026-12-15: marca cuando las líneas de deuda del balance pasan la deuda
+# leída en más de UMBRAL_RUTA y la diferencia pasa el 1% de los activos (sin ese piso, NNDM marcaba 0,1 M). Sin las
+# correcciones de PROPIOS marca los 11 errores conocidos con deuda leída (PLUG, TLRY, AMT, ENB, CIG 2020), 4 de ellos
+# sin marca de ruta (PLUG 2019 a 2021, TLRY 2021), y ninguna fila correcta. Desde el pasivo se baja por el árbol de
+# cálculo sin entrar en el patrimonio ni en una línea de deuda. No son líneas de deuda, aunque el nombre lo diga: el
+# pasivo "distinto de las notas", el descuento y el costo de emisión, que restan dentro de la línea, y las debentures
+# participativas de VALE, que pagan una regalía y no son deuda financiera
+RAICES_BALANCE = {"us-gaap:LiabilitiesAndStockholdersEquity", "ifrs-full:EquityAndLiabilities"}
+PASIVO = {"us-gaap:Liabilities", "us-gaap:LiabilitiesCurrent", "us-gaap:LiabilitiesNoncurrent",
+          "ifrs-full:Liabilities", "ifrs-full:CurrentLiabilities", "ifrs-full:NoncurrentLiabilities"}
+PATRIMONIO = re.compile(r"Equity|NoncontrollingInterest|MinorityInterest|TemporaryEquity", re.I)
+NO_LINEA_DEUDA = re.compile(r"OtherThan|OtherThen|UnamortizedDiscount|IssuanceCost|Participative", re.I)
+MATERIAL_NOSUMA = 0.01
+XLINK = "{http://www.w3.org/1999/xlink}"
 
 # Deuda por instrumento, para quien no declara un total. Del mismo instrumento, la parte no corriente va antes que el
 # total, porque la corriente se suma aparte. LineOfCredit cede ante ShortTermBorrowings: hay quien declara en ella el
@@ -491,7 +506,7 @@ def _imprimir(filas, cartera, anios, sin_cik, errores):
     print(f"Hueco en el flujo de inversión (mapear etiquetas propias): {', '.join(huecos) or 'ninguno'}")
     marcadas = sorted((f for f in anuales if f["revisar"]), key=lambda f: (f["symbol"], f["fin"]))
     print(f"Para revisar: {len(marcadas)} ejercicios en {len({f['symbol'] for f in marcadas})} símbolos "
-          "(ruta: otra alternativa lee más; salto: se aleja de sus vecinos)")
+          "(ruta: otra alternativa lee más; salto: se aleja de sus vecinos; nosuma: el balance tiene más deuda)")
     for f in marcadas:
         print(f"  {f['symbol']:<6}{f['fin'][:4]}  {f['revisar']}")
     for (symbol, marca), (ejercicios, motivo) in REVISADOS.items():
@@ -665,6 +680,8 @@ def _fila(symbol, cik, anual, idx, propios):
     for campo, elegida, otra in rutas:
         if fila[campo] is not None:
             _marcar(fila, f"ruta:{campo}", f"{_tv(elegida)} (otra ruta {_tv(otra)})")
+    if fila["deuda"] is not None:
+        _deuda_no_sumada(fila, cik, anual, idx)
     return fila
 
 
@@ -735,6 +752,79 @@ def _declara_deuda_xbrl(cik, anual):
     return ruta is not None and _declara_deuda(_hechos_xbrl(ruta, anual, dimensiones=True), anual)
 
 
+def _deuda_no_sumada(fila, cik, anual, idx):
+    """Marca "nosuma:deuda" si las líneas de deuda del balance suman bastante más que la deuda leída (PLUG 2021: los
+    convertibles van en su propia línea, fuera de LongTermDebt). El balance es el rol de cálculo con el pasivo como
+    padre, y cada línea vale lo que declara el anual mismo; la etiqueta propia de la empresa, del XBRL del anual."""
+    ruta = _calculo_xbrl(cik, anual["accn"])
+    roles = _roles_pasivo(ET.parse(ruta).getroot()) if ruta else {}
+    if not roles:
+        return
+    rol = max(roles, key=lambda r: (bool(re.search(r"Balance|Position|Condition", r, re.I))
+                                    and "arenthetical" not in r, len(roles[r])))
+    hechos, partes = None, []
+    for tag, peso in _lineas_deuda(roles[rol]):
+        hecho = _hecho(idx, tag, anual, True)
+        if hecho is None:
+            if hechos is None:
+                instancia = _xbrl_instancia(cik, anual["accn"])
+                hechos = _hechos_xbrl(instancia, anual) if instancia else {}
+            hecho = _hecho(hechos, tag, anual, True)
+        if hecho is not None and hecho[1] == fila["moneda"]:
+            partes.append((tag, peso * hecho[0]))
+    balance, leida = sum(v for _, v in partes), fila["deuda"]
+    if balance > leida * (1 + UMBRAL_RUTA) and balance - leida > MATERIAL_NOSUMA * (fila["activos"] or 0):
+        lineas = ", ".join(f"{tag.partition(':')[2]} {_tv(v)}" for tag, v in partes)
+        _marcar(fila, "nosuma:deuda", f"{_tv(leida)} (balance {_tv(balance)}: {lineas})")
+
+
+def _roles_pasivo(raiz):
+    """{rol: {padre: [(hijo, peso)]}} de los roles de cálculo del linkbase que tienen el pasivo como padre."""
+    roles = {}
+    for link in raiz.iter():
+        if not isinstance(link.tag, str) or not link.tag.endswith("calculationLink"):
+            continue
+        locs = {loc.get(XLINK + "label"): _concepto(loc.get(XLINK + "href"))
+                for loc in link if loc.tag.endswith("}loc")}
+        arbol = roles.setdefault(link.get(XLINK + "role"), {})
+        for arco in link:
+            if arco.tag.endswith("calculationArc"):
+                padre, hijo = locs.get(arco.get(XLINK + "from")), locs.get(arco.get(XLINK + "to"))
+                if padre and hijo:
+                    arbol.setdefault(padre, []).append((hijo, float(arco.get("weight", "1"))))
+    return {r: a for r, a in roles.items() if (RAICES_BALANCE | PASIVO) & set(a)}
+
+
+def _lineas_deuda(arbol):
+    """[(etiqueta, peso)] de las líneas con nombre de deuda bajo el pasivo, sin bajar dentro de una de ellas: sus
+    hijas son el detalle de la misma deuda."""
+    inicio = [c for c in arbol if c in RAICES_BALANCE] or [c for c in arbol if c in PASIVO]
+    lineas, vistos, pila = [], set(), [(c, 1.0) for c in inicio]
+    while pila:
+        tag, peso = pila.pop()
+        if tag in vistos:
+            continue
+        vistos.add(tag)
+        local = tag.partition(":")[2]
+        if tag not in RAICES_BALANCE and tag not in PASIVO and PATRIMONIO.search(local):
+            continue
+        if DEUDA_TAG.search(local) and not NO_DEUDA_TAG.search(local) and not NO_LINEA_DEUDA.search(local):
+            lineas.append((tag, peso))
+            continue
+        pila.extend((hijo, peso * w) for hijo, w in arbol.get(tag, ()))
+    return lineas
+
+
+def _concepto(href):
+    """Etiqueta de un loc del linkbase. El prefijo sale del fragmento si es de una taxonomía conocida (la URL de IFRS
+    dice full_ifrs, no ifrs-full); si no, de la URL, y lo demás es de la empresa."""
+    base, _, fragmento = href.partition("#")
+    prefijo, _, local = fragmento.partition("_")
+    if prefijo in {p for _, p in PREFIJOS}:
+        return f"{prefijo}:{local}"
+    return f"{_prefijo(base)}:{local or fragmento}"
+
+
 def _primero(idx, tags, anual):
     """El primer tag con dato del anual mismo; si ninguno lo tiene, el primero que lo trae en un filing posterior."""
     for original in (True, False):
@@ -794,15 +884,32 @@ def _sec_json(url, archivo, refrescar):
 
 def _xbrl_instancia(cik, accn):
     """Ruta local del XBRL del filing (en un inline, el _htm.xml que extrae la SEC); None si el filing no tiene."""
-    ruta = os.path.join(CACHE, f"{accn}.xml")
+    def elegir(nombres):
+        return next((n for n in nombres if n.endswith("_htm.xml")), None) or next(
+            (n for n in nombres if n.endswith(".xml") and n != "FilingSummary.xml"
+             and not n.endswith(("_cal.xml", "_def.xml", "_lab.xml", "_pre.xml"))), None)
+
+    return _archivo_filing(cik, accn, os.path.join(CACHE, f"{accn}.xml"), elegir)
+
+
+def _calculo_xbrl(cik, accn):
+    """Ruta local del linkbase de cálculo del filing; desde 2024 algunos lo traen dentro del esquema (.xsd). None si el
+    filing no lo trae: una BDC no etiquetaba sus estados hasta 2022 (PFLT, PSEC)."""
+    def elegir(nombres):
+        return next((n for n in nombres if n.endswith("_cal.xml")), None) or next(
+            (n for n in nombres if n.endswith(".xsd")), None)
+
+    return _archivo_filing(cik, accn, os.path.join(CACHE, f"{accn}_cal.xml"), elegir)
+
+
+def _archivo_filing(cik, accn, ruta, elegir):
+    """Ruta local del archivo del filing que elegir toma de los nombres de su índice, bajado una vez: un filing no
+    cambia nunca. None si elegir no encuentra ninguno."""
     if os.path.exists(ruta):
         return ruta
     carpeta = f"https://www.sec.gov/Archives/edgar/data/{cik}/{accn.replace('-', '')}"
     indice = _sec_json(f"{carpeta}/index.json", f"{accn}_index.json", False)
-    nombres = [i["name"] for i in indice.get("directory", {}).get("item", [])]
-    elegido = next((n for n in nombres if n.endswith("_htm.xml")), None) or next(
-        (n for n in nombres if n.endswith(".xml") and n != "FilingSummary.xml"
-         and not n.endswith(("_cal.xml", "_def.xml", "_lab.xml", "_pre.xml"))), None)
+    elegido = elegir([i["name"] for i in indice.get("directory", {}).get("item", [])])
     if not elegido:
         return None
     time.sleep(PAUSA_SEC)

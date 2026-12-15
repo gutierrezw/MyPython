@@ -398,9 +398,11 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   BDC, porque los aseguradores usan la misma etiqueta para su resultado de inversiones.
 - **Hoy la escribe solo `AppTest/poc_valoracion_sec.py --guardar`**, con la cartera de Stock. `faltan` lista lo que
   la SEC no trajo y `banderas` marca `hueco`, `moneda:campo` y `ebit_aprox`.
-- **`ruta:campo` y `salto:campo` en `banderas` son la auditoría, no un defecto confirmado:** otra alternativa del campo
-  lee más de un 20%, o el ejercicio se aleja 3 veces de sus dos vecinos. Lo revisado y correcto va en `REVISADOS`
-  (`poc_valoracion_sec.py`) y deja de marcarse; el arreglo va en la extracción, nunca a mano en la fila.
+- **`ruta:campo`, `salto:campo` y `nosuma:deuda` en `banderas` son la auditoría, no un defecto confirmado:** otra
+  alternativa del campo lee más de un 20%, el ejercicio se aleja 3 veces de sus dos vecinos, o las líneas de deuda
+  del balance del anual (su linkbase de cálculo) pasan la deuda leída en más de un 20% y en más del 1% de los
+  activos. Lo revisado y correcto va en `REVISADOS` (`poc_valoracion_sec.py`) y deja de marcarse; el arreglo va en la
+  extracción, nunca a mano en la fila.
 - **`deuda` 0 es medido: no tiene deuda** (`sin_deuda`). NULL con `deuda_sin_leer` es que declara un saldo de deuda
   que el mapeo no leyó; NULL sin bandera, que no se leyó el balance. `deuda_suma` es deuda sumada por instrumento,
   porque no declara un total, y puede quedar corta.
