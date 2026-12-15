@@ -5,7 +5,7 @@ Por cada acción de la cartera de Stock:
   2. submissions → los últimos N anuales presentados (10-K, 20-F, 40-F), uno por ejercicio
   3. companyfacts → los campos de cada ejercicio. Cada campo tiene alternativas de etiquetas en orden de preferencia;
      vale el número tal como salió en el anual de ese ejercicio (lo que se sabía ese día), no el reexpresado después
-  4. anual que la API no trae, o empresa con etiquetas propias mapeadas (PROPIOS) → el XBRL de ese filing
+  4. anual que la API no trae, o empresa con etiquetas propias mapeadas (propios) → el XBRL de ese filing
   5. flujo de inversión que el capex no explica → bandera "hueco": hay que mapear las etiquetas propias de la
      empresa. El hueco nunca se rellena con un supuesto
   6. ratios al cierre de cada ejercicio (fin), con el precio y el tipo de cambio de ese día, como los publica
@@ -26,7 +26,10 @@ Auditoría (capa 1): cada corrida marca en banderas lo que hay que mirar, y el r
 "ruta:campo" es que otra alternativa del campo lee bastante más que la elegida: al total le falta algo, o la otra
 ruta suma de más. "salto:campo" es un ejercicio que se aleja de sus dos vecinos en la serie del símbolo.
 "nosuma:deuda" es que las líneas con nombre de deuda del balance del anual (su linkbase de cálculo) suman bastante más
-que la deuda leída: al mapeo le falta una línea. Lo revisado y correcto va en REVISADOS y no se vuelve a marcar.
+que la deuda leída: al mapeo le falta una línea. Lo revisado y correcto va en revisados y no se vuelve a marcar.
+
+Las etiquetas de cada campo (comunes), las de cada empresa (propios) y las marcas revisadas (revisados) están en
+AppTest/etiquetas_valoracion_sec.json, con el motivo de cada una: un caso nuevo se arregla ahí, sin tocar el programa.
 
 La fila "hoy" es el último ejercicio valuado a la capitalización de hoy, y es la que se compara con market (Yahoo).
 Yahoo usa 12 meses móviles: en un emisor que presenta 10-Q la diferencia es esperable.
@@ -74,6 +77,7 @@ from Mysql_Market import MarketScreen  # noqa: E402
 
 CACHE = os.path.join(BASE, "tmp", "sec_cache")
 SALIDA = os.path.join(BASE, "tmp", "poc_valoracion_sec.csv")
+ETIQUETAS = os.path.join(BASE, "AppTest", "etiquetas_valoracion_sec.json")
 ANUALES = ("10-K", "20-F", "40-F")
 DIAS_CACHE = 7
 PAUSA_SEC = 0.11
@@ -116,201 +120,41 @@ NO_LINEA_DEUDA = re.compile(r"OtherThan|OtherThen|UnamortizedDiscount|IssuanceCo
 MATERIAL_NOSUMA = 0.01
 XLINK = "{http://www.w3.org/1999/xlink}"
 
-# Deuda por instrumento, para quien no declara un total. Del mismo instrumento, la parte no corriente va antes que el
-# total, porque la corriente se suma aparte. LineOfCredit cede ante ShortTermBorrowings: hay quien declara en ella el
-# tamaño de la línea y no lo usado (CRNT: línea de 40, usado 14,6 en 2019).
-INSTRUMENTOS_LP = (("us-gaap:SeniorLongTermNotes", "us-gaap:SeniorNotes"),
-                   ("us-gaap:UnsecuredLongTermDebt", "us-gaap:UnsecuredDebt"),
-                   ("us-gaap:SecuredLongTermDebt", "us-gaap:SecuredDebt"),
-                   ("us-gaap:LongTermLoansFromBank",),
-                   ("us-gaap:ConvertibleDebtNoncurrent", "us-gaap:ConvertibleLongTermNotesPayable",
-                    "us-gaap:ConvertibleSubordinatedDebtNoncurrent"),
-                   ("us-gaap:OtherLongTermDebtNoncurrent",),
-                   ("us-gaap:LongTermLineOfCredit",),
-                   ("us-gaap:NotesPayable", "us-gaap:LongTermNotesPayable"))
-INSTRUMENTOS_CP = (("us-gaap:LongTermDebtCurrent",), ("us-gaap:ShortTermBorrowings", "us-gaap:LineOfCredit"),
-                   ("us-gaap:CommercialPaper",),
-                   ("us-gaap:SeniorNotesCurrent",),
-                   ("us-gaap:ConvertibleNotesPayableCurrent", "us-gaap:ConvertibleDebtCurrent"),
-                   ("us-gaap:SecuredDebtCurrent",), ("us-gaap:OtherLongTermDebtCurrent",))
 
-# Deuda IFRS en dos partes, para quien no declara ifrs-full:Borrowings o lo declara mal (PROPIOS). El total corriente
-# ya incluye el corto plazo, que se suma solo a la porción corriente del largo plazo: PBR lo declara dentro del total
-# (2019: 4.469 con 2.206 adentro) y TU aparte de la porción (2025: 3.102 + 920).
-IFRS_LP = ("ifrs-full:NoncurrentPortionOfNoncurrentBorrowings", "ifrs-full:NoncurrentBorrowings",
-           "ifrs-full:LongtermBorrowings")
-IFRS_PARTES = [((IFRS_LP, ("ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings",)), ()),
-               ((IFRS_LP,), (("ifrs-full:CurrentPortionOfNoncurrentBorrowings",
-                              "ifrs-full:CurrentPortionOfLongtermBorrowings"),
-                             ("ifrs-full:CurrentBorrowings", "ifrs-full:ShorttermBorrowings")))]
+def _cargar_etiquetas():
+    def componentes(lista):
+        salida = []
+        for c in lista:
+            if isinstance(c, str):
+                salida += [tuple(e) for e in datos["listas"][c[1:]]["componentes"]]
+            else:
+                salida.append(tuple(c))
+        return tuple(salida)
 
-# Cada campo es una lista de alternativas (requeridos, opcionales[, bandera]). Cada componente es una tupla de
-# etiquetas: vale la primera que tenga dato. Una alternativa vale si están todos sus requeridos, y los opcionales suman
-# si están; sin requeridos, vale con cualquiera de sus opcionales. La bandera marca la fila que tomó esa alternativa.
-CAMPOS = {
-    "ingresos": [((("us-gaap:Revenues", "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
-                    "us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax", "us-gaap:SalesRevenueNet",
-                    "ifrs-full:Revenue"),), ())],
-    "costo_ventas": [((("us-gaap:CostOfRevenue", "us-gaap:CostOfGoodsAndServicesSold", "us-gaap:CostOfGoodsSold",
-                        "us-gaap:CostOfServices", "ifrs-full:CostOfSales"),), ())],
-    "res_bruto": [((("us-gaap:GrossProfit", "ifrs-full:GrossProfit"),), ())],
-    "gastos_op": [((("us-gaap:OperatingExpenses",),), ())],
-    "res_operativo": [((("us-gaap:OperatingIncomeLoss", "ifrs-full:ProfitLossFromOperatingActivities"),), ())],
-    "res_antes_imp": [((
-        ("us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
-         "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethod"
-         "Investments", "ifrs-full:ProfitLossBeforeTax"),), ())],
-    "part_asociadas": [((("us-gaap:IncomeLossFromEquityMethodInvestments",
-                          "ifrs-full:ShareOfProfitLossOfAssociatesAndJointVenturesAccountedForUsingEquityMethod"),),
-                        ())],
-    "impuestos": [((("us-gaap:IncomeTaxExpenseBenefit", "ifrs-full:IncomeTaxExpenseContinuingOperations"),), ())],
-    "minoritarios": [((("us-gaap:NetIncomeLossAttributableToNoncontrollingInterest",
-                        "ifrs-full:ProfitLossAttributableToNoncontrollingInterests"),), ())],
-    "discontinuadas": [((("us-gaap:IncomeLossFromDiscontinuedOperationsNetOfTaxAttributableToReportingEntity",
-                          "us-gaap:IncomeLossFromDiscontinuedOperationsNetOfTax",
-                          "ifrs-full:ProfitLossFromDiscontinuedOperations"),), ())],
-    "res_neto": [((("us-gaap:NetIncomeLoss", "us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic",
-                    "ifrs-full:ProfitLossAttributableToOwnersOfParent", "us-gaap:ProfitLoss",
-                    "ifrs-full:ProfitLoss"),), ())],
-    # Después del impuesto especial (ARCC lo declara desde 2021); antes, el NII antes del impuesto, ~3% más alto
-    "nii": [((("us-gaap:InvestmentIncomeOperatingAfterExpenseAndTax", "us-gaap:NetInvestmentIncome"),), ())],
-    "div_preferentes": [((("us-gaap:PreferredStockDividendsIncomeStatementImpact",
-                           "us-gaap:PreferredStockDividendsAndOtherAdjustments", "us-gaap:DividendsPreferredStock"),),
-                         ())],
-    "neto_comunes": [((("us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic",),), ())],
-    "neto_diluido": [((("us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted",),), ())],
-    "bpa": [((("us-gaap:EarningsPerShareBasic", "us-gaap:EarningsPerShareBasicAndDiluted",
-               "ifrs-full:BasicEarningsLossPerShare"),), ())],
-    "bpa_diluido": [((("us-gaap:EarningsPerShareDiluted", "us-gaap:EarningsPerShareBasicAndDiluted",
-                       "ifrs-full:DilutedEarningsLossPerShare"),), ())],
-    "acciones_prom": [((("us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
-                         "us-gaap:WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
-                         "ifrs-full:WeightedAverageShares"),), ())],
-    "acciones_dil": [((("us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
-                        "us-gaap:WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
-                        "ifrs-full:AdjustedWeightedAverageShares"),), ())],
-    "da": [((("us-gaap:DepreciationDepletionAndAmortization", "us-gaap:DepreciationAmortizationAndAccretionNet",
-              "us-gaap:DepreciationAndAmortization", "us-gaap:Depreciation",
-              "ifrs-full:DepreciationAndAmortisationExpense",
-              "ifrs-full:AdjustmentsForDepreciationAndAmortisationExpense"),), ())],
-    "intereses": [((("us-gaap:InterestExpense", "us-gaap:InterestExpenseNonoperating", "us-gaap:InterestExpenseDebt",
-                     "ifrs-full:FinanceCosts", "ifrs-full:InterestExpense"),), ())],
-    "flujo_operativo": [((("us-gaap:NetCashProvidedByUsedInOperatingActivities",
-                           "us-gaap:NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
-                           "ifrs-full:CashFlowsFromUsedInOperatingActivities",
-                           "ifrs-full:CashFlowsFromUsedInOperatingActivitiesContinuingOperations"),), ())],
-    "flujo_inversion": [((("us-gaap:NetCashProvidedByUsedInInvestingActivities",
-                           "us-gaap:NetCashProvidedByUsedInInvestingActivitiesContinuingOperations",
-                           "ifrs-full:CashFlowsFromUsedInInvestingActivities"),), ())],
-    "capex": [
-        ((("us-gaap:PaymentsToAcquirePropertyPlantAndEquipment", "us-gaap:PaymentsToAcquireProductiveAssets"),), ()),
-        ((("ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
-           "ifrs-full:PurchaseOfPropertyPlantAndEquipment"),),
-         (("ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities",),)),
-    ],
-    "dividendos": [((("us-gaap:PaymentsOfDividendsCommonStock", "us-gaap:PaymentsOfDividends",
-                      "ifrs-full:DividendsPaidToEquityHoldersOfParentClassifiedAsFinancingActivities",
-                      "ifrs-full:DividendsPaidClassifiedAsFinancingActivities"),), ())],
-    "caja": [((("us-gaap:CashAndCashEquivalentsAtCarryingValue",
-                "us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
-                "ifrs-full:CashAndCashEquivalents"),), ())],
-    "deuda": [
-        ((("us-gaap:LongTermDebtNoncurrent",), ("us-gaap:DebtCurrent",)), ()),
-        ((("us-gaap:LongTermDebtNoncurrent",), ("us-gaap:LongTermDebtCurrent",)),
-         (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",))),
-        ((("us-gaap:LongTermDebt",),), (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",))),
-        ((("us-gaap:LongTermDebtNoncurrent",),), (("us-gaap:ShortTermBorrowings",),)),
-        # En IFRS el total va antes que las partes: el total corriente de RIO es la línea de préstamos y otros pasivos
-        # financieros, y Borrowings cuadra con el largo plazo + ShorttermBorrowings en los 10 años
-        ((("ifrs-full:Borrowings",),), ()),
-        *IFRS_PARTES,
-        # Con el arrendamiento financiero: AT&T hasta 2018, KHC, AMT, VST
-        ((("us-gaap:LongTermDebtAndCapitalLeaseObligations",), ("us-gaap:DebtCurrent",)), ()),
-        ((("us-gaap:LongTermDebtAndCapitalLeaseObligations",),
-          ("us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent",)),
-         (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",))),
-        # Bonos y préstamos, cada uno con su parte corriente: Unilever hasta 2021
-        ((("ifrs-full:BondsIssued",),), (("ifrs-full:LoansReceived",),)),
-        ((("us-gaap:DebtCurrent",),), INSTRUMENTOS_LP, "deuda_suma"),
-        ((), INSTRUMENTOS_LP + INSTRUMENTOS_CP, "deuda_suma"),
-    ],
-    "patrimonio": [((("us-gaap:StockholdersEquity",
-                      "us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
-                      "ifrs-full:EquityAttributableToOwnersOfParent", "ifrs-full:Equity"),), ())],
-    "activos": [((("us-gaap:Assets", "ifrs-full:Assets"),), ())],
-    "acciones": [((("dei:EntityCommonStockSharesOutstanding", "ifrs-full:NumberOfSharesOutstanding",
-                    "us-gaap:CommonStockSharesOutstanding", "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
-                    "ifrs-full:AdjustedWeightedAverageShares", "ifrs-full:WeightedAverageShares"),), ())],
-}
+    def alternativas(lista):
+        salida = []
+        for a in lista:
+            if isinstance(a, str):
+                salida += alternativas(datos["grupos"][a[1:]]["alternativas"])
+                continue
+            alt = (componentes(a.get("requeridos", [])), componentes(a.get("opcionales", [])))
+            salida.append(alt + (a["bandera"],) if "bandera" in a else alt)
+        return salida
 
-# Etiquetas propias de una empresa, que la API no trae: se leen del XBRL de cada anual. Van antes que las estándar,
-# así que si están en el ejercicio, mandan. Se agregan cuando el detector marca "hueco" o la auditoría marca "ruta" o
-# "salto" y se identifica la etiqueta. También cambian el orden de las estándar para una empresa (ABEV, AMT, ENB).
-PROPIOS = {
-    # Dividendos y JCP pagados, con etiqueta propia como CIG. Es la caja del ejercicio: el pago de diciembre de 2025
-    # (9.690 en el cuarto trimestre) cae en 2025, que suma 20.464, y 2024 queda en 4.056. La deuda va por partes: en
-    # 2020–2022 Borrowings es un saldo que no es su deuda (43.125 contra 2.788 + 983 en 2022)
-    "ABEV": {"deuda": IFRS_PARTES,
-             "dividendos": [((("ext:DividendsAndInterestPaidOnShareholdersEquity",),), ())]},
-    # La deuda va por partes: Borrowings 2020 es 2.310 en una serie de 15.000, y en el resto cuadra con las partes
-    "CIG": {
-        "deuda": IFRS_PARTES,
-        "capex": [((("ext:ContractAssetsDistributionOfGasAndEnergyInfrastructure",),),
-                   (("ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
-                    ("ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities",)))],
-        "dividendos": [((("ext:InterestOnCapitalAndDividendsPaidClassifiedAsFinancingActivities",),), ())],
-        # El resultado operativo consolidado no está etiquetado (solo el de cada participada): sale de bruto − esto,
-        # que es neto de otros ingresos operativos y en 2024 da negativo por la venta de activos.
-        "gastos_op": [((("ext:TotalOperatingExpenses",),), ())],
-    },
-    # Desde 2022 la deuda va solo con etiqueta propia (DebtContracts en 2022): préstamos y bonos, corriente y no
-    # corriente, sin el arrendamiento (GrossDebt lo suma) ni las debentures participativas. 2025 trae solo las dos
-    # partes. Antes, las dos partes de IFRS: ifrs-full:Borrowings suma el arrendamiento en 2021 y 2022 (13.782 contra
-    # 12.180 en 2021)
-    "VALE": {"deuda": [((("ext:LoansAndBorrowings", "ext:DebtContracts"),), ()),
-                       ((("ext:LoansBorrowingsAndNonCurrent",), ("ext:LoansBorrowingsAndCurrent",)), ()),
-                       ((("ifrs-full:LongtermBorrowings",),
-                         ("ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings",)), ())]},
-    # Sin total: la parte corriente de los préstamos bancarios va con etiqueta propia desde 2020 (antes DebtCurrent o
-    # ShortTermBorrowings), y la suma genérica no suma las notas corrientes cuando hay DebtCurrent
-    "BABA": {"deuda": [((), (("ext:BankBorrowingsCurrent", "us-gaap:DebtCurrent", "us-gaap:ShortTermBorrowings"),
-                             ("us-gaap:SeniorNotesCurrent",), ("us-gaap:LongTermLoansFromBank",),
-                             ("us-gaap:SeniorLongTermNotes",), ("us-gaap:ConvertibleDebtNoncurrent",)),
-                        "deuda_suma")]},
-    # Las dos líneas del balance, en toda la serie. El 10-K 2019 no trae LongTermDebt, y el de 2020 la declara para
-    # 2019 en 1,9 M, que no es el total (24.055 M). 2021 y 2022 bajan un 0,6% contra LongTermDebt (43.498 → 43.254)
-    "AMT": {"deuda": [((("us-gaap:LongTermDebtAndCapitalLeaseObligations",),
-                        ("us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent",)),
-                       (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",)))]},
-    # El total, como en el resto de su serie: en 2023 LongTermDebtNoncurrent y LongTermDebtCurrent son un préstamo en
-    # euros (460 M CAD, declarado también en 316 M EUR) y suman 921 M contra 80.838 M
-    "ENB": {"deuda": [((("us-gaap:LongTermDebt",),),
-                       (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",)))]},
-    # Los convertibles van en su propia línea del balance, fuera de LongTermDebt (2021: 320,7 M contra 223,2 M sin
-    # ellos). Desde 2019 el resto de la deuda lleva etiqueta propia. 2018 va primero, con DebtCurrent (91,1 M): la
-    # etiqueta propia le llega del 10-K 2019, y esa ruta toma LongTermDebtCurrent (16,8 M) y suma 80,2 M
-    "PLUG": {"deuda": [((("us-gaap:LongTermDebtNoncurrent",), ("us-gaap:DebtCurrent",)),
-                        (("us-gaap:ConvertibleLongTermNotesPayable",),)),
-                       ((("ext:LongTermDebtNonCurrentExcludingConvertibleNotes",),),
-                        (("ext:LongTermDebtCurrentMaturitiesExcludingConvertibleDebt", "us-gaap:LongTermDebtCurrent"),
-                         ("us-gaap:ConvertibleLongTermNotesPayable",), ("us-gaap:ConvertibleNotesPayableCurrent",)))]},
-    # En 2021 y 2022 las debentures convertibles van en su propia línea, fuera de LongTermDebtNoncurrent (667,6 M en
-    # 2021, que suma 880,4 M contra 212,8 M sin ellas); us-gaap:ConvertibleDebt no, porque un filing posterior la
-    # declara para 2026. Desde 2023 no hay total: la suma por instrumento va antes que las estándar, porque el
-    # LongTermDebtNoncurrent de 2026 es solo el préstamo garantizado (120,4 M de 226,9 M)
-    "TLRY": {"deuda": [((("us-gaap:LongTermDebtNoncurrent",),
-                         ("ext:ConvertibleDebenturesNoncurrent",)),
-                        (("us-gaap:LongTermDebtCurrent",), ("us-gaap:ShortTermBorrowings",))),
-                       ((), INSTRUMENTOS_LP + INSTRUMENTOS_CP, "deuda_suma")]},
-}
+    with open(ETIQUETAS, encoding="utf-8") as f:
+        datos = json.load(f)
+    campos = {campo: alternativas(alts) for campo, alts in datos["comunes"].items()}
+    propios = {symbol: {campo: alternativas(alts) for campo, alts in p["campos"].items()}
+               for symbol, p in datos["propios"].items()}
+    revisados = {(symbol, marca): (tuple(r["ejercicios"]), r["motivo"])
+                 for symbol, marcas in datos["revisados"].items() for marca, r in marcas.items()}
+    return campos, propios, revisados
 
-# Marcas de la auditoría revisadas: el dato es correcto y no se vuelven a poner. (symbol, marca): (ejercicios, motivo)
-REVISADOS = {
-    ("ABEV", "ruta:deuda"): (("2020", "2021", "2022"), "Borrowings es un saldo que no es su deuda: va por partes"),
-    ("ABEV", "salto:dividendos"): (("2024",), "caja del ejercicio: el pago de diciembre de 2025 cae en 2025"),
-    ("UUUU", "ruta:deuda"): (("2018",), "la otra ruta cuenta dos veces el convertible: 15,9 M y la reclasificación "
-                                        "a corriente de un filing posterior (16,4 M)"),
-}
+
+# Las tablas de siempre, armadas desde el archivo de etiquetas. CAMPOS: campo → alternativas (requeridos,
+# opcionales[, bandera]), cada componente una tupla de etiquetas. PROPIOS: symbol → {campo: alternativas}, delante de
+# CAMPOS. REVISADOS: (symbol, marca) → (ejercicios, motivo)
+CAMPOS, PROPIOS, REVISADOS = _cargar_etiquetas()
 
 # Estado de resultados de TradingView, en su orden: (etiqueta, campo declarado, cálculo). El cálculo vale cuando el
 # campo no está: un campo de la fila ya calculado, o un par (a, b) que es a − b. Lo calculado se marca con "*".

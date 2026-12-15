@@ -401,8 +401,9 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
 - **`ruta:campo`, `salto:campo` y `nosuma:deuda` en `banderas` son la auditoría, no un defecto confirmado:** otra
   alternativa del campo lee más de un 20%, el ejercicio se aleja 3 veces de sus dos vecinos, o las líneas de deuda
   del balance del anual (su linkbase de cálculo) pasan la deuda leída en más de un 20% y en más del 1% de los
-  activos. Lo revisado y correcto va en `REVISADOS` (`poc_valoracion_sec.py`) y deja de marcarse; el arreglo va en la
-  extracción, nunca a mano en la fila.
+  activos. Lo revisado y correcto va en `revisados` y deja de marcarse; el arreglo va en las etiquetas (`comunes` o
+  `propios`), nunca a mano en la fila. Las tres están en `AppTest/etiquetas_valoracion_sec.json`, con el motivo de
+  cada una: un caso nuevo no toca el programa.
 - **`deuda` 0 es medido: no tiene deuda** (`sin_deuda`). NULL con `deuda_sin_leer` es que declara un saldo de deuda
   que el mapeo no leyó; NULL sin bandera, que no se leyó el balance. `deuda_suma` es deuda sumada por instrumento,
   porque no declara un total, y puede quedar corta.
@@ -594,7 +595,7 @@ Si el commit toca el código de la izquierda, revisar el doc de la derecha antes
 | `Class_AsesorIA`, `Chatbot` (vistas, `_enviar`) | `20-Proyecto/design-agente-ia.md` § "Asistente de Inversión (Chat)" |
 | `trailingAnnualDividendRate`, `freeCashflow`, `totalDebt`, o cualquier cociente contra `lastPrice`/`marketCap` | sección "Moneda de los datos de Yahoo" en este archivo + `20-Proyecto/plan-valoracion.md` § 0.5 y § 0.6 |
 | `valoracion_radar`, `sync_valoracion_semanal`, `Agente_ValoracionSemanal`, tabla `valoracion_historia` | `20-Proyecto/plan-valoracion.md` (Estado, § 5 y § 9) |
-| `poc_valoracion_sec.py`, `insert_valoracion_sec`, tabla `valoracion_sec`, `valoracion_historia.radar_version` | `10-Memoria/idea-valoracion-sec.md` + "Columnas con semántica propia" en este archivo |
+| `poc_valoracion_sec.py`, `etiquetas_valoracion_sec.json`, `insert_valoracion_sec`, tabla `valoracion_sec`, `valoracion_historia.radar_version` | `10-Memoria/idea-valoracion-sec.md` + "Columnas con semántica propia" en este archivo |
 | `sync_market`, `cleanup_market`, `_motivo_fuera_de_universo`, `dividendo_maduro`, `Agente_CleanupMarket`, `MarketScreen.delete`, `market_salidas` | sección "Universo de `market`" en este archivo + `20-Proyecto/spec-consenso.md` § "Limpieza" |
 | `version.py`, `buildExe.bat`, `AppTest/export_hijo.bat`, `AppTest/build_setup_hijo.bat` | `20-Proyecto/ref-release.md` + sección "Procedimiento de release" en este archivo |
 | Cualquier hallazgo de la revisión Opus (H1–H10) | `30-Gestion/resultado-revision-opus-preservation-gainscapture.md` + `30-Gestion/BACKLOG.md` |

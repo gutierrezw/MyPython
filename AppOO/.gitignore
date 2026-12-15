@@ -68,6 +68,7 @@ datos_personales/
 AppTest/*
 !AppTest/graphify_refresh.py
 !AppTest/poc_valoracion_sec.py
+!AppTest/etiquetas_valoracion_sec.json
 test_*.py
 backup_bdinv.bat
 

@@ -1,0 +1,303 @@
+{
+  "leeme": [
+    "Etiquetas de la SEC que lee AppTest/poc_valoracion_sec.py para cada campo. Un caso nuevo se arregla aquí, sin tocar el programa; git fecha cada cambio, que cambia también los valores de los ejercicios pasados.",
+    "comunes: por campo, las alternativas en orden de preferencia. Vale la primera completa; las demás sirven a la auditoría (marca ruta).",
+    "propios: por símbolo, las etiquetas de la empresa que la API no trae: se leen del XBRL de cada anual. Van antes que las comunes, así que si están en el ejercicio, mandan. Se agregan cuando el detector marca hueco o la auditoría marca ruta, salto o nosuma y se identifica la etiqueta. También cambian el orden de las comunes para una empresa (ABEV, AMT, ENB).",
+    "revisados: por símbolo y marca de la auditoría, los ejercicios revisados con el dato correcto: no se vuelven a marcar.",
+    "Alternativa: requeridos, opcionales, bandera y motivo, todos optativos. Cada componente es una lista de etiquetas y vale la primera que tenga dato. La alternativa vale si están todos sus requeridos, y los opcionales suman si están; sin requeridos, vale con cualquiera de sus opcionales. La bandera marca la fila que tomó esa alternativa.",
+    "\"@nombre\" entre los componentes son los componentes de listas.nombre; entre las alternativas, las alternativas de grupos.nombre."
+  ],
+  "listas": {
+    "instrumentos_lp": {
+      "motivo": "Deuda por instrumento, para quien no declara un total. Del mismo instrumento, la parte no corriente va antes que el total, porque la corriente se suma aparte.",
+      "componentes": [
+        ["us-gaap:SeniorLongTermNotes", "us-gaap:SeniorNotes"],
+        ["us-gaap:UnsecuredLongTermDebt", "us-gaap:UnsecuredDebt"],
+        ["us-gaap:SecuredLongTermDebt", "us-gaap:SecuredDebt"],
+        ["us-gaap:LongTermLoansFromBank"],
+        ["us-gaap:ConvertibleDebtNoncurrent", "us-gaap:ConvertibleLongTermNotesPayable",
+         "us-gaap:ConvertibleSubordinatedDebtNoncurrent"],
+        ["us-gaap:OtherLongTermDebtNoncurrent"],
+        ["us-gaap:LongTermLineOfCredit"],
+        ["us-gaap:NotesPayable", "us-gaap:LongTermNotesPayable"]
+      ]
+    },
+    "instrumentos_cp": {
+      "motivo": "La parte corriente de la deuda por instrumento. LineOfCredit cede ante ShortTermBorrowings: hay quien declara en ella el tamaño de la línea y no lo usado (CRNT: línea de 40, usado 14,6 en 2019).",
+      "componentes": [
+        ["us-gaap:LongTermDebtCurrent"],
+        ["us-gaap:ShortTermBorrowings", "us-gaap:LineOfCredit"],
+        ["us-gaap:CommercialPaper"],
+        ["us-gaap:SeniorNotesCurrent"],
+        ["us-gaap:ConvertibleNotesPayableCurrent", "us-gaap:ConvertibleDebtCurrent"],
+        ["us-gaap:SecuredDebtCurrent"],
+        ["us-gaap:OtherLongTermDebtCurrent"]
+      ]
+    },
+    "ifrs_lp": {
+      "motivo": "El largo plazo de la deuda IFRS en dos partes (grupos.ifrs_partes).",
+      "componentes": [
+        ["ifrs-full:NoncurrentPortionOfNoncurrentBorrowings", "ifrs-full:NoncurrentBorrowings",
+         "ifrs-full:LongtermBorrowings"]
+      ]
+    }
+  },
+  "grupos": {
+    "ifrs_partes": {
+      "motivo": "Deuda IFRS en dos partes, para quien no declara ifrs-full:Borrowings o lo declara mal. El total corriente ya incluye el corto plazo, que se suma solo a la porción corriente del largo plazo: PBR lo declara dentro del total (2019: 4.469 con 2.206 adentro) y TU aparte de la porción (2025: 3.102 + 920).",
+      "alternativas": [
+        {"requeridos": ["@ifrs_lp", ["ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings"]]},
+        {"requeridos": ["@ifrs_lp"],
+         "opcionales": [["ifrs-full:CurrentPortionOfNoncurrentBorrowings", "ifrs-full:CurrentPortionOfLongtermBorrowings"],
+                        ["ifrs-full:CurrentBorrowings", "ifrs-full:ShorttermBorrowings"]]}
+      ]
+    }
+  },
+  "comunes": {
+    "ingresos": [
+      {"requeridos": [["us-gaap:Revenues", "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+                       "us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax", "us-gaap:SalesRevenueNet",
+                       "ifrs-full:Revenue"]]}
+    ],
+    "costo_ventas": [
+      {"requeridos": [["us-gaap:CostOfRevenue", "us-gaap:CostOfGoodsAndServicesSold", "us-gaap:CostOfGoodsSold",
+                       "us-gaap:CostOfServices", "ifrs-full:CostOfSales"]]}
+    ],
+    "res_bruto": [
+      {"requeridos": [["us-gaap:GrossProfit", "ifrs-full:GrossProfit"]]}
+    ],
+    "gastos_op": [
+      {"requeridos": [["us-gaap:OperatingExpenses"]]}
+    ],
+    "res_operativo": [
+      {"requeridos": [["us-gaap:OperatingIncomeLoss", "ifrs-full:ProfitLossFromOperatingActivities"]]}
+    ],
+    "res_antes_imp": [
+      {"requeridos": [["us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+                       "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+                       "ifrs-full:ProfitLossBeforeTax"]]}
+    ],
+    "part_asociadas": [
+      {"requeridos": [["us-gaap:IncomeLossFromEquityMethodInvestments",
+                       "ifrs-full:ShareOfProfitLossOfAssociatesAndJointVenturesAccountedForUsingEquityMethod"]]}
+    ],
+    "impuestos": [
+      {"requeridos": [["us-gaap:IncomeTaxExpenseBenefit", "ifrs-full:IncomeTaxExpenseContinuingOperations"]]}
+    ],
+    "minoritarios": [
+      {"requeridos": [["us-gaap:NetIncomeLossAttributableToNoncontrollingInterest",
+                       "ifrs-full:ProfitLossAttributableToNoncontrollingInterests"]]}
+    ],
+    "discontinuadas": [
+      {"requeridos": [["us-gaap:IncomeLossFromDiscontinuedOperationsNetOfTaxAttributableToReportingEntity",
+                       "us-gaap:IncomeLossFromDiscontinuedOperationsNetOfTax",
+                       "ifrs-full:ProfitLossFromDiscontinuedOperations"]]}
+    ],
+    "res_neto": [
+      {"requeridos": [["us-gaap:NetIncomeLoss", "us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic",
+                       "ifrs-full:ProfitLossAttributableToOwnersOfParent", "us-gaap:ProfitLoss",
+                       "ifrs-full:ProfitLoss"]]}
+    ],
+    "nii": [
+      {"motivo": "Después del impuesto especial (ARCC lo declara desde 2021); antes, el NII antes del impuesto, ~3% más alto",
+       "requeridos": [["us-gaap:InvestmentIncomeOperatingAfterExpenseAndTax", "us-gaap:NetInvestmentIncome"]]}
+    ],
+    "div_preferentes": [
+      {"requeridos": [["us-gaap:PreferredStockDividendsIncomeStatementImpact",
+                       "us-gaap:PreferredStockDividendsAndOtherAdjustments", "us-gaap:DividendsPreferredStock"]]}
+    ],
+    "neto_comunes": [
+      {"requeridos": [["us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic"]]}
+    ],
+    "neto_diluido": [
+      {"requeridos": [["us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted"]]}
+    ],
+    "bpa": [
+      {"requeridos": [["us-gaap:EarningsPerShareBasic", "us-gaap:EarningsPerShareBasicAndDiluted",
+                       "ifrs-full:BasicEarningsLossPerShare"]]}
+    ],
+    "bpa_diluido": [
+      {"requeridos": [["us-gaap:EarningsPerShareDiluted", "us-gaap:EarningsPerShareBasicAndDiluted",
+                       "ifrs-full:DilutedEarningsLossPerShare"]]}
+    ],
+    "acciones_prom": [
+      {"requeridos": [["us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
+                       "us-gaap:WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+                       "ifrs-full:WeightedAverageShares"]]}
+    ],
+    "acciones_dil": [
+      {"requeridos": [["us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+                       "us-gaap:WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+                       "ifrs-full:AdjustedWeightedAverageShares"]]}
+    ],
+    "da": [
+      {"requeridos": [["us-gaap:DepreciationDepletionAndAmortization", "us-gaap:DepreciationAmortizationAndAccretionNet",
+                       "us-gaap:DepreciationAndAmortization", "us-gaap:Depreciation",
+                       "ifrs-full:DepreciationAndAmortisationExpense",
+                       "ifrs-full:AdjustmentsForDepreciationAndAmortisationExpense"]]}
+    ],
+    "intereses": [
+      {"requeridos": [["us-gaap:InterestExpense", "us-gaap:InterestExpenseNonoperating", "us-gaap:InterestExpenseDebt",
+                       "ifrs-full:FinanceCosts", "ifrs-full:InterestExpense"]]}
+    ],
+    "flujo_operativo": [
+      {"requeridos": [["us-gaap:NetCashProvidedByUsedInOperatingActivities",
+                       "us-gaap:NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+                       "ifrs-full:CashFlowsFromUsedInOperatingActivities",
+                       "ifrs-full:CashFlowsFromUsedInOperatingActivitiesContinuingOperations"]]}
+    ],
+    "flujo_inversion": [
+      {"requeridos": [["us-gaap:NetCashProvidedByUsedInInvestingActivities",
+                       "us-gaap:NetCashProvidedByUsedInInvestingActivitiesContinuingOperations",
+                       "ifrs-full:CashFlowsFromUsedInInvestingActivities"]]}
+    ],
+    "capex": [
+      {"requeridos": [["us-gaap:PaymentsToAcquirePropertyPlantAndEquipment", "us-gaap:PaymentsToAcquireProductiveAssets"]]},
+      {"requeridos": [["ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+                       "ifrs-full:PurchaseOfPropertyPlantAndEquipment"]],
+       "opcionales": [["ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"]]}
+    ],
+    "dividendos": [
+      {"requeridos": [["us-gaap:PaymentsOfDividendsCommonStock", "us-gaap:PaymentsOfDividends",
+                       "ifrs-full:DividendsPaidToEquityHoldersOfParentClassifiedAsFinancingActivities",
+                       "ifrs-full:DividendsPaidClassifiedAsFinancingActivities"]]}
+    ],
+    "caja": [
+      {"requeridos": [["us-gaap:CashAndCashEquivalentsAtCarryingValue",
+                       "us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+                       "ifrs-full:CashAndCashEquivalents"]]}
+    ],
+    "deuda": [
+      {"requeridos": [["us-gaap:LongTermDebtNoncurrent"], ["us-gaap:DebtCurrent"]]},
+      {"requeridos": [["us-gaap:LongTermDebtNoncurrent"], ["us-gaap:LongTermDebtCurrent"]],
+       "opcionales": [["us-gaap:ShortTermBorrowings"], ["us-gaap:CommercialPaper"]]},
+      {"requeridos": [["us-gaap:LongTermDebt"]],
+       "opcionales": [["us-gaap:ShortTermBorrowings"], ["us-gaap:CommercialPaper"]]},
+      {"requeridos": [["us-gaap:LongTermDebtNoncurrent"]],
+       "opcionales": [["us-gaap:ShortTermBorrowings"]]},
+      {"motivo": "En IFRS el total va antes que las partes: el total corriente de RIO es la línea de préstamos y otros pasivos financieros, y Borrowings cuadra con el largo plazo + ShorttermBorrowings en los 10 años",
+       "requeridos": [["ifrs-full:Borrowings"]]},
+      "@ifrs_partes",
+      {"motivo": "Con el arrendamiento financiero: AT&T hasta 2018, KHC, AMT, VST",
+       "requeridos": [["us-gaap:LongTermDebtAndCapitalLeaseObligations"], ["us-gaap:DebtCurrent"]]},
+      {"motivo": "Con el arrendamiento financiero: AT&T hasta 2018, KHC, AMT, VST",
+       "requeridos": [["us-gaap:LongTermDebtAndCapitalLeaseObligations"],
+                      ["us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent"]],
+       "opcionales": [["us-gaap:ShortTermBorrowings"], ["us-gaap:CommercialPaper"]]},
+      {"motivo": "Bonos y préstamos, cada uno con su parte corriente: Unilever hasta 2021",
+       "requeridos": [["ifrs-full:BondsIssued"]],
+       "opcionales": [["ifrs-full:LoansReceived"]]},
+      {"requeridos": [["us-gaap:DebtCurrent"]], "opcionales": ["@instrumentos_lp"], "bandera": "deuda_suma"},
+      {"opcionales": ["@instrumentos_lp", "@instrumentos_cp"], "bandera": "deuda_suma"}
+    ],
+    "patrimonio": [
+      {"requeridos": [["us-gaap:StockholdersEquity",
+                       "us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+                       "ifrs-full:EquityAttributableToOwnersOfParent", "ifrs-full:Equity"]]}
+    ],
+    "activos": [
+      {"requeridos": [["us-gaap:Assets", "ifrs-full:Assets"]]}
+    ],
+    "acciones": [
+      {"requeridos": [["dei:EntityCommonStockSharesOutstanding", "ifrs-full:NumberOfSharesOutstanding",
+                       "us-gaap:CommonStockSharesOutstanding", "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+                       "ifrs-full:AdjustedWeightedAverageShares", "ifrs-full:WeightedAverageShares"]]}
+    ]
+  },
+  "propios": {
+    "ABEV": {
+      "motivo": "Dividendos y JCP pagados, con etiqueta propia como CIG. Es la caja del ejercicio: el pago de diciembre de 2025 (9.690 en el cuarto trimestre) cae en 2025, que suma 20.464, y 2024 queda en 4.056. La deuda va por partes: en 2020–2022 Borrowings es un saldo que no es su deuda (43.125 contra 2.788 + 983 en 2022)",
+      "campos": {
+        "deuda": ["@ifrs_partes"],
+        "dividendos": [{"requeridos": [["ext:DividendsAndInterestPaidOnShareholdersEquity"]]}]
+      }
+    },
+    "CIG": {
+      "motivo": "La deuda va por partes: Borrowings 2020 es 2.310 en una serie de 15.000, y en el resto cuadra con las partes",
+      "campos": {
+        "deuda": ["@ifrs_partes"],
+        "capex": [{"requeridos": [["ext:ContractAssetsDistributionOfGasAndEnergyInfrastructure"]],
+                   "opcionales": [["ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"],
+                                  ["ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"]]}],
+        "dividendos": [{"requeridos": [["ext:InterestOnCapitalAndDividendsPaidClassifiedAsFinancingActivities"]]}],
+        "gastos_op": [{"motivo": "El resultado operativo consolidado no está etiquetado (solo el de cada participada): sale de bruto − esto, que es neto de otros ingresos operativos y en 2024 da negativo por la venta de activos.",
+                       "requeridos": [["ext:TotalOperatingExpenses"]]}]
+      }
+    },
+    "VALE": {
+      "motivo": "Desde 2022 la deuda va solo con etiqueta propia (DebtContracts en 2022): préstamos y bonos, corriente y no corriente, sin el arrendamiento (GrossDebt lo suma) ni las debentures participativas. 2025 trae solo las dos partes. Antes, las dos partes de IFRS: ifrs-full:Borrowings suma el arrendamiento en 2021 y 2022 (13.782 contra 12.180 en 2021)",
+      "campos": {
+        "deuda": [
+          {"requeridos": [["ext:LoansAndBorrowings", "ext:DebtContracts"]]},
+          {"requeridos": [["ext:LoansBorrowingsAndNonCurrent"], ["ext:LoansBorrowingsAndCurrent"]]},
+          {"requeridos": [["ifrs-full:LongtermBorrowings"],
+                          ["ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings"]]}
+        ]
+      }
+    },
+    "BABA": {
+      "motivo": "Sin total: la parte corriente de los préstamos bancarios va con etiqueta propia desde 2020 (antes DebtCurrent o ShortTermBorrowings), y la suma genérica no suma las notas corrientes cuando hay DebtCurrent",
+      "campos": {
+        "deuda": [
+          {"opcionales": [["ext:BankBorrowingsCurrent", "us-gaap:DebtCurrent", "us-gaap:ShortTermBorrowings"],
+                          ["us-gaap:SeniorNotesCurrent"], ["us-gaap:LongTermLoansFromBank"],
+                          ["us-gaap:SeniorLongTermNotes"], ["us-gaap:ConvertibleDebtNoncurrent"]],
+           "bandera": "deuda_suma"}
+        ]
+      }
+    },
+    "AMT": {
+      "motivo": "Las dos líneas del balance, en toda la serie. El 10-K 2019 no trae LongTermDebt, y el de 2020 la declara para 2019 en 1,9 M, que no es el total (24.055 M). 2021 y 2022 bajan un 0,6% contra LongTermDebt (43.498 → 43.254)",
+      "campos": {
+        "deuda": [
+          {"requeridos": [["us-gaap:LongTermDebtAndCapitalLeaseObligations"],
+                          ["us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent"]],
+           "opcionales": [["us-gaap:ShortTermBorrowings"], ["us-gaap:CommercialPaper"]]}
+        ]
+      }
+    },
+    "ENB": {
+      "motivo": "El total, como en el resto de su serie: en 2023 LongTermDebtNoncurrent y LongTermDebtCurrent son un préstamo en euros (460 M CAD, declarado también en 316 M EUR) y suman 921 M contra 80.838 M",
+      "campos": {
+        "deuda": [
+          {"requeridos": [["us-gaap:LongTermDebt"]],
+           "opcionales": [["us-gaap:ShortTermBorrowings"], ["us-gaap:CommercialPaper"]]}
+        ]
+      }
+    },
+    "PLUG": {
+      "motivo": "Los convertibles van en su propia línea del balance, fuera de LongTermDebt (2021: 320,7 M contra 223,2 M sin ellos). Desde 2019 el resto de la deuda lleva etiqueta propia. 2018 va primero, con DebtCurrent (91,1 M): la etiqueta propia le llega del 10-K 2019, y esa ruta toma LongTermDebtCurrent (16,8 M) y suma 80,2 M",
+      "campos": {
+        "deuda": [
+          {"requeridos": [["us-gaap:LongTermDebtNoncurrent"], ["us-gaap:DebtCurrent"]],
+           "opcionales": [["us-gaap:ConvertibleLongTermNotesPayable"]]},
+          {"requeridos": [["ext:LongTermDebtNonCurrentExcludingConvertibleNotes"]],
+           "opcionales": [["ext:LongTermDebtCurrentMaturitiesExcludingConvertibleDebt", "us-gaap:LongTermDebtCurrent"],
+                          ["us-gaap:ConvertibleLongTermNotesPayable"], ["us-gaap:ConvertibleNotesPayableCurrent"]]}
+        ]
+      }
+    },
+    "TLRY": {
+      "motivo": "En 2021 y 2022 las debentures convertibles van en su propia línea, fuera de LongTermDebtNoncurrent (667,6 M en 2021, que suma 880,4 M contra 212,8 M sin ellas); us-gaap:ConvertibleDebt no, porque un filing posterior la declara para 2026. Desde 2023 no hay total: la suma por instrumento va antes que las comunes, porque el LongTermDebtNoncurrent de 2026 es solo el préstamo garantizado (120,4 M de 226,9 M)",
+      "campos": {
+        "deuda": [
+          {"requeridos": [["us-gaap:LongTermDebtNoncurrent"], ["ext:ConvertibleDebenturesNoncurrent"]],
+           "opcionales": [["us-gaap:LongTermDebtCurrent"], ["us-gaap:ShortTermBorrowings"]]},
+          {"opcionales": ["@instrumentos_lp", "@instrumentos_cp"], "bandera": "deuda_suma"}
+        ]
+      }
+    }
+  },
+  "revisados": {
+    "ABEV": {
+      "ruta:deuda": {"ejercicios": ["2020", "2021", "2022"],
+                     "motivo": "Borrowings es un saldo que no es su deuda: va por partes"},
+      "salto:dividendos": {"ejercicios": ["2024"],
+                           "motivo": "caja del ejercicio: el pago de diciembre de 2025 cae en 2025"}
+    },
+    "UUUU": {
+      "ruta:deuda": {"ejercicios": ["2018"],
+                     "motivo": "la otra ruta cuenta dos veces el convertible: 15,9 M y la reclasificación a corriente de un filing posterior (16,4 M)"}
+    }
+  }
+}
