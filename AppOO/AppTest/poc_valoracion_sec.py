@@ -229,7 +229,8 @@ CAMPOS = {
 }
 
 # Etiquetas propias de una empresa, que la API no trae: se leen del XBRL de cada anual. Van antes que las estándar,
-# así que si están en el ejercicio, mandan. Se agregan cuando el detector marca "hueco" y se identifica la etiqueta.
+# así que si están en el ejercicio, mandan. Se agregan cuando el detector marca "hueco" o la auditoría marca "ruta" o
+# "salto" y se identifica la etiqueta. También cambian el orden de las estándar para una empresa (ABEV, AMT, ENB).
 PROPIOS = {
     # Dividendos y JCP pagados, con etiqueta propia como CIG. Es la caja del ejercicio: el pago de diciembre de 2025
     # (9.690 en el cuarto trimestre) cae en 2025, que suma 20.464, y 2024 queda en 4.056. La deuda va por partes: en
@@ -261,6 +262,15 @@ PROPIOS = {
                              ("us-gaap:SeniorNotesCurrent",), ("us-gaap:LongTermLoansFromBank",),
                              ("us-gaap:SeniorLongTermNotes",), ("us-gaap:ConvertibleDebtNoncurrent",)),
                         "deuda_suma")]},
+    # Las dos líneas del balance, en toda la serie. El 10-K 2019 no trae LongTermDebt, y el de 2020 la declara para
+    # 2019 en 1,9 M, que no es el total (24.055 M). 2021 y 2022 bajan un 0,6% contra LongTermDebt (43.498 → 43.254)
+    "AMT": {"deuda": [((("us-gaap:LongTermDebtAndCapitalLeaseObligations",),
+                        ("us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent",)),
+                       (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",)))]},
+    # El total, como en el resto de su serie: en 2023 LongTermDebtNoncurrent y LongTermDebtCurrent son un préstamo en
+    # euros (460 M CAD, declarado también en 316 M EUR) y suman 921 M contra 80.838 M
+    "ENB": {"deuda": [((("us-gaap:LongTermDebt",),),
+                       (("us-gaap:ShortTermBorrowings",), ("us-gaap:CommercialPaper",)))]},
 }
 
 # Marcas de la auditoría revisadas: el dato es correcto y no se vuelven a poner. (symbol, marca): (ejercicios, motivo)
