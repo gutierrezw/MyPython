@@ -213,9 +213,11 @@
       }
     },
     "CIG": {
-      "motivo": "La deuda va por partes: Borrowings 2020 es 2.310 en una serie de 15.000, y en el resto cuadra con las partes",
+      "motivo": "La deuda va por partes: Borrowings 2020 es 2.310 en una serie de 15.000, y en el resto cuadra con las partes. 2022 no trae las partes de IFRS y su Borrowings es 3.975: va con las dos líneas del balance, el largo plazo con etiqueta propia (9.626) y el corto plazo (955), que en 2021 y 2023 suman lo mismo que Borrowings",
       "campos": {
-        "deuda": ["@ifrs_partes"],
+        "deuda": ["@ifrs_partes",
+                  {"requeridos": [["ext:ShorttermBorrowingsNonCurrent"]],
+                   "opcionales": [["ifrs-full:ShorttermBorrowings"]]}],
         "capex": [{"requeridos": [["ext:ContractAssetsDistributionOfGasAndEnergyInfrastructure"]],
                    "opcionales": [["ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"],
                                   ["ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"]]}],
@@ -286,6 +288,34 @@
           {"opcionales": ["@instrumentos_lp", "@instrumentos_cp"], "bandera": "deuda_suma"}
         ]
       }
+    },
+    "CTRM": {
+      "motivo": "Las notas con partes relacionadas van en su propia línea, fuera de LongTermDebt: 5 M no corrientes en 2019 y 5 M corrientes en 2020, que dan 15,8 M y 18,2 M. Desde 2021 no hay",
+      "campos": {
+        "deuda": [
+          {"requeridos": [["us-gaap:LongTermDebt"]],
+           "opcionales": [["us-gaap:NotesPayableRelatedPartiesNoncurrent"],
+                          ["us-gaap:NotesPayableRelatedPartiesClassifiedCurrent"]]}
+        ]
+      }
+    },
+    "UUUU": {
+      "motivo": "El total de la nota de deuda, que declara de 2016 a 2019: LongTermDebt es solo el largo plazo (2016: 23,2 M de 29,6 M, sin los 6,3 M corrientes) y en 2019 es 0, con toda la deuda corriente (16,9 M). Ya incluye los convertibles: sumarlos aparte los cuenta dos veces",
+      "campos": {
+        "deuda": [
+          {"requeridos": [["us-gaap:DebtLongtermAndShorttermCombinedAmount"]]}
+        ]
+      }
+    },
+    "WKHS": {
+      "motivo": "En 2020 y 2021 los convertibles van a valor razonable en su propia línea del balance (ConvertibleDebtFairValueDisclosures: 197,7 M y 24,7 M), fuera de toda etiqueta de deuda. 2019 va primero con sus dos partes: la línea del convertible le llega solo de un filing posterior y es la parte no corriente (19,4 M)",
+      "campos": {
+        "deuda": [
+          {"requeridos": [["us-gaap:LongTermDebtNoncurrent"], ["us-gaap:LongTermDebtCurrent"]]},
+          {"requeridos": [["us-gaap:ConvertibleDebtFairValueDisclosures"]],
+           "opcionales": [["us-gaap:LongTermDebtCurrent"]]}
+        ]
+      }
     }
   },
   "revisados": {
@@ -296,8 +326,8 @@
                            "motivo": "caja del ejercicio: el pago de diciembre de 2025 cae en 2025"}
     },
     "UUUU": {
-      "ruta:deuda": {"ejercicios": ["2018"],
-                     "motivo": "la otra ruta cuenta dos veces el convertible: 15,9 M y la reclasificación a corriente de un filing posterior (16,4 M)"}
+      "ruta:deuda": {"ejercicios": ["2018", "2019"],
+                     "motivo": "la otra ruta cuenta dos veces el convertible: en 2018, 15,9 M y la reclasificación a corriente de un filing posterior (16,4 M); en 2019, LongTermDebtCurrent (16,9 M) ya lo incluye y la suma por instrumento le agrega el convertible corriente (16,4 M)"}
     }
   }
 }
