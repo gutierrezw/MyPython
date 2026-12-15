@@ -22,6 +22,11 @@ sus dimensiones, la deuda es 0 con la bandera "sin_deuda". Si hay alguno y el ma
 NULL con "deuda_sin_leer"; NULL sin bandera es que no se leyó el balance. El NII se lee solo en una BDC (sic vacío en
 submissions y 10-K): los aseguradores usan la misma etiqueta para su resultado de inversiones.
 
+Auditoría (capa 1): cada corrida marca en banderas lo que hay que mirar, y el resumen lo lista con los valores.
+"ruta:campo" es que otra alternativa del campo lee bastante más que la elegida: al total le falta algo, o la otra
+ruta suma de más. "salto:campo" es un ejercicio que se aleja de sus dos vecinos en la serie del símbolo. Lo revisado
+y correcto va en REVISADOS y no se vuelve a marcar.
+
 La fila "hoy" es el último ejercicio valuado a la capitalización de hoy, y es la que se compara con market (Yahoo).
 Yahoo usa 12 meses móviles: en un emisor que presenta 10-Q la diferencia es esperable.
 
@@ -75,6 +80,15 @@ TOL_FIN = 7
 UMBRAL_HUECO = 0.5
 ORDEN_ORIGEN = ("api", "api-post", "xbrl")
 CORE = ("res_neto", "flujo_operativo", "capex", "patrimonio", "acciones")
+# Auditoría, medida en la cartera el 2026-12-14. Ruta: solo cuando otra lee más, porque las alternativas van del total
+# a las sumas parciales, que leen menos por construcción (con las dos direcciones, 172 marcas contra 15). Salto: contra
+# los dos vecinos, no contra la mediana, que marca las tendencias (213 marcas). Quedan afuera los campos con signo, las
+# acciones (splits) y lo que se mueve solo: caja (T 2017, el efectivo para Time Warner), capex, intereses y costos
+# (con ellos, 96 marcas; sin ellos, 21)
+UMBRAL_RUTA = 0.2
+CAMPOS_SALTO = ("ingresos", "dividendos", "deuda", "patrimonio", "activos")
+K_SALTO = 3
+MIN_SALTO = 4
 ABSOLUTOS = {"capex", "dividendos", "intereses", "da", "costo_ventas"}
 ACCIONES = {"acciones", "acciones_prom", "acciones_dil"}
 POR_ACCION = {"bpa", "bpa_diluido"}
@@ -249,6 +263,12 @@ PROPIOS = {
                         "deuda_suma")]},
 }
 
+# Marcas de la auditoría revisadas: el dato es correcto y no se vuelven a poner. (symbol, marca): (ejercicios, motivo)
+REVISADOS = {
+    ("ABEV", "ruta:deuda"): (("2020", "2021", "2022"), "Borrowings es un saldo que no es su deuda: va por partes"),
+    ("ABEV", "salto:dividendos"): (("2024",), "caja del ejercicio: el pago de diciembre de 2025 cae en 2025"),
+}
+
 # Estado de resultados de TradingView, en su orden: (etiqueta, campo declarado, cálculo). El cálculo vale cuando el
 # campo no está: un campo de la fila ya calculado, o un par (a, b) que es a − b. Lo calculado se marca con "*".
 # Sin campo ni cálculo es una línea que la SEC no tiene ("n/d").
@@ -362,7 +382,9 @@ def _filas_symbol(symbol, cik, anios, refrescar):
             ruta = _xbrl_instancia(cik, anual["accn"])
             for tag, lista in (_hechos_xbrl(ruta, anual) if ruta else {}).items():
                 idx.setdefault(tag, []).extend(lista)
-    return [_fila(symbol, cik, anual, idx, propios) for anual in anuales]
+    filas = [_fila(symbol, cik, anual, idx, propios) for anual in anuales]
+    _saltos(filas)
+    return filas
 
 
 def _valuar(filas, cartera):
@@ -439,6 +461,13 @@ def _imprimir(filas, cartera, anios, sin_cik, errores):
         print(f"  {s}: {len(propias)} anuales · {detalle or 'menos anuales que los pedidos'}")
     huecos = [f"{f['symbol']} {f['fin'][:4]}" for f in anuales if "hueco" in f["banderas"]]
     print(f"Hueco en el flujo de inversión (mapear etiquetas propias): {', '.join(huecos) or 'ninguno'}")
+    marcadas = sorted((f for f in anuales if f["revisar"]), key=lambda f: (f["symbol"], f["fin"]))
+    print(f"Para revisar: {len(marcadas)} ejercicios en {len({f['symbol'] for f in marcadas})} símbolos "
+          "(ruta: otra alternativa lee más; salto: se aleja de sus vecinos)")
+    for f in marcadas:
+        print(f"  {f['symbol']:<6}{f['fin'][:4]}  {f['revisar']}")
+    for (symbol, marca), (ejercicios, motivo) in REVISADOS.items():
+        print(f"  revisado, no se marca: {symbol} {marca} {', '.join(ejercicios)}: {motivo}")
     print(f"Sin CIK en la SEC: {', '.join(sin_cik) or 'ninguno'}")
     for s, e in errores.items():
         print(f"Error {s}: {e}")
@@ -547,15 +576,19 @@ def _indice(facts):
 def _fila(symbol, cik, anual, idx, propios):
     fila = {"symbol": symbol, "cik": cik, "sic": anual["sic"], "form": anual["form"], "fin": anual["fin"].isoformat(),
             "presentado": anual["presentado"], "accn": anual["accn"]}
-    unidades, origenes, banderas = {}, set(), []
+    unidades, origenes, banderas, rutas = {}, set(), [], []
     for campo, alternativas in CAMPOS.items():
-        r = _campo(idx, propios.get(campo, []) + alternativas, anual, campo in ABSOLUTOS)
+        completas = list(_alternativas(idx, propios.get(campo, []) + alternativas, anual, campo in ABSOLUTOS))
+        r = completas[0] if completas else None
         fila[campo] = r[0] if r else None
         if r:
             unidades[campo] = r[1]
             origenes.add(r[2])
             if r[3]:
                 banderas.append(r[3])
+            otra = max((o[0] for o in completas[1:] if o[1] == r[1]), key=abs, default=None)
+            if otra is not None and abs(r[0]) < (1 - UMBRAL_RUTA) * abs(otra):
+                rutas.append((campo, r[0], otra))
     moneda = next((unidades[c] for c in ("res_neto", "patrimonio", "ingresos") if c in unidades), None)
     esperada = {c: "shares" for c in ACCIONES} | {c: f"{moneda}/shares" for c in POR_ACCION}
     for campo, unidad in unidades.items():
@@ -599,11 +632,46 @@ def _fila(symbol, cik, anual, idx, propios):
     fila["origen"] = "/".join(o for o in ORDEN_ORIGEN if o in origenes)
     fila["faltan"] = ",".join(c for c in CORE if fila[c] is None)
     fila["banderas"] = " ".join(banderas)
+    fila["revisar"] = ""
+    # Un campo que quedó vacío (otra moneda, deuda_sin_leer) ya tiene su bandera
+    for campo, elegida, otra in rutas:
+        if fila[campo] is not None:
+            _marcar(fila, f"ruta:{campo}", f"{_tv(elegida)} (otra ruta {_tv(otra)})")
     return fila
 
 
-def _campo(idx, alternativas, anual, absoluto):
-    """(valor, unidad, origen, bandera) de la primera alternativa completa; None si ninguna lo está."""
+def _saltos(filas):
+    """Marca "salto:campo" en el ejercicio que se aleja más de K_SALTO veces de sus dos vecinos, los dos del mismo
+    lado: un error de etiqueta se ve como un año suelto (CIG 2020: Borrowings 2.310 en una serie de 15.000). En un
+    extremo de la serie los vecinos son los dos más cercanos. Se mide contra los activos, que descuentan el
+    crecimiento; los activos, en crudo. Un 0 no entra: deuda 0 y dividendo 0 tienen su propia lectura."""
+    orden = sorted(filas, key=lambda f: f["fin"])
+    for campo in CAMPOS_SALTO:
+        serie = [(f, f[campo] / (1 if campo == "activos" else f["activos"])) for f in orden
+                 if (f[campo] or 0) > 0 and (f["activos"] or 0) > 0]
+        if len(serie) < MIN_SALTO:
+            continue
+        for i, (f, r) in enumerate(serie):
+            if 0 < i < len(serie) - 1:
+                vecinos = (serie[i - 1], serie[i + 1])
+            else:
+                vecinos = (serie[1], serie[2]) if i == 0 else (serie[i - 1], serie[i - 2])
+            if all(r > K_SALTO * x for _, x in vecinos) or all(r < x / K_SALTO for _, x in vecinos):
+                _marcar(f, f"salto:{campo}", f"{_tv(f[campo])} (vecinos "
+                        + ", ".join(f"{g['fin'][:4]}: {_tv(g[campo])}" for g, _ in vecinos) + ")")
+
+
+def _marcar(fila, marca, detalle):
+    """Marca de la auditoría en banderas, con el detalle en "revisar", salvo que el ejercicio esté en REVISADOS."""
+    if fila["fin"][:4] in REVISADOS.get((fila["symbol"], marca), ((), None))[0]:
+        return
+    fila["banderas"] = f"{fila['banderas']} {marca}".strip()
+    fila["revisar"] = "; ".join(filter(None, (fila["revisar"], f"{marca} {detalle}")))
+
+
+def _alternativas(idx, alternativas, anual, absoluto):
+    """(valor, unidad, origen, bandera) de cada alternativa completa, en el orden de preferencia: vale la primera, y
+    las demás sirven a la auditoría (marca "ruta")."""
     for requeridos, opcionales, *bandera in alternativas:
         partes = [_primero(idx, comp, anual) for comp in requeridos]
         if any(p is None for p in partes):
@@ -616,8 +684,7 @@ def _campo(idx, alternativas, anual, absoluto):
         if not partes or len({p[1] for p in partes}) > 1:
             continue
         total = sum(abs(p[0]) if absoluto else p[0] for p in partes)
-        return total, partes[0][1], max((p[2] for p in partes), key=ORDEN_ORIGEN.index), next(iter(bandera), None)
-    return None
+        yield total, partes[0][1], max((p[2] for p in partes), key=ORDEN_ORIGEN.index), next(iter(bandera), None)
 
 
 def _declara_deuda(idx, anual):
