@@ -293,6 +293,8 @@ PROPIOS = {
 REVISADOS = {
     ("ABEV", "ruta:deuda"): (("2020", "2021", "2022"), "Borrowings es un saldo que no es su deuda: va por partes"),
     ("ABEV", "salto:dividendos"): (("2024",), "caja del ejercicio: el pago de diciembre de 2025 cae en 2025"),
+    ("UUUU", "ruta:deuda"): (("2018",), "la otra ruta cuenta dos veces el convertible: 15,9 M y la reclasificación "
+                                        "a corriente de un filing posterior (16,4 M)"),
 }
 
 # Estado de resultados de TradingView, en su orden: (etiqueta, campo declarado, cálculo). El cálculo vale cuando el
