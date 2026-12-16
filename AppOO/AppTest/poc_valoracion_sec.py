@@ -31,15 +31,20 @@ que la deuda leída: al mapeo le falta una línea. Lo revisado y correcto va en 
 Las etiquetas de cada campo (comunes), las de cada empresa (propios) y las marcas revisadas (revisados) están en
 AppTest/etiquetas_valoracion_sec.json, con el motivo de cada una: un caso nuevo se arregla ahí, sin tocar el programa.
 
-La fila "hoy" es el último ejercicio valuado a la capitalización de hoy, y es la que se compara con market (Yahoo).
-Yahoo usa 12 meses móviles: en un emisor que presenta 10-Q la diferencia es esperable.
+12 meses: en quien presenta 10-Q, una fila más con los 12 meses que cierran en el último 10-Q. Es el último anual, más
+lo acumulado del ejercicio en el 10-Q, menos lo mismo del año anterior, que el 10-Q trae como comparativo; los saldos
+son los del balance del 10-Q. Quien presenta 20-F o 40-F no publica trimestres en XBRL y se queda con el anual.
+
+La fila "hoy" son los 12 meses, o el último anual si no los hay, a la capitalización de hoy, y es la que se compara con
+market (Yahoo), que usa 12 meses móviles: contra un anual la diferencia es esperable.
 
 Salida: tmp/poc_valoracion_sec.csv (una fila por símbolo y ejercicio) y el resumen en pantalla. Lo bajado de la SEC
 queda en tmp/sec_cache: companyfacts y submissions se reusan 7 días; el XBRL de un filing no cambia nunca.
 
 --guardar escribe los anuales en valoracion_sec, un upsert por símbolo y ejercicio: los importes en la moneda de los
 estados, con los dos tipos de cambio que usó el cálculo (fx_prom y fx_fin). Sin --guardar no escribe en la BD. La
-fila "hoy" no se guarda: cambia con el precio cada día. Un anual sin moneda tampoco: ningún importe se podría leer.
+fila "hoy" no se guarda: cambia con el precio cada día. Los 12 meses tampoco: valoracion_sec es un anual por fila. Un
+anual sin moneda tampoco: ningún importe se podría leer.
 
 --resultados imprime el estado de resultados con las líneas y el orden de TradingView, para compararlo renglón por
 renglón. Una línea que la empresa no declara y que sale de restar otras va con "*"; TradingView arma algunas que la
@@ -59,7 +64,7 @@ import re
 import sys
 import time
 import xml.etree.ElementTree as ET
-from datetime import date
+from datetime import date, timedelta
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE)
@@ -79,6 +84,12 @@ CACHE = os.path.join(BASE, "tmp", "sec_cache")
 SALIDA = os.path.join(BASE, "tmp", "poc_valoracion_sec.csv")
 ETIQUETAS = os.path.join(BASE, "AppTest", "etiquetas_valoracion_sec.json")
 ANUALES = ("10-K", "20-F", "40-F")
+TRIMESTRAL = "10-Q"
+# El último 10-Q cae entre el primer y el tercer trimestre del ejercicio que sigue al anual. Lo acumulado del ejercicio
+# dura los días que lo separan del anual, con margen para los ejercicios de 52 o 53 semanas (KHC, SWK)
+DIAS_ACUMULADO = (60, 300)
+TOL_ACUMULADO = 20
+SALDOS = {"caja", "deuda", "patrimonio", "activos", "acciones"}
 DIAS_CACHE = 7
 PAUSA_SEC = 0.11
 TOL_FIN = 7
@@ -221,7 +232,8 @@ def main():
         try:
             propias = _filas_symbol(symbol, int(cik), args.anios, args.refrescar)
             filas += propias
-            print(f"  {symbol}: {len(propias)} anuales", flush=True)
+            anuales = sum(1 for f in propias if _es_anual(f))
+            print(f"  {symbol}: {anuales} anuales{' y 12 meses' if anuales < len(propias) else ''}", flush=True)
         except Exception as e:
             errores[symbol] = str(e)
             print(f"  {symbol}: error {e}", flush=True)
@@ -258,24 +270,35 @@ def _cartera(tipoinv, symbols):
 
 
 def _filas_symbol(symbol, cik, anios, refrescar):
-    """Una fila por anual con los campos del ejercicio, su origen y las banderas."""
-    anuales = _anuales(cik, anios, refrescar)
+    """Una fila por anual con los campos del ejercicio, su origen y las banderas; delante, la de los 12 meses que
+    cierran en el último 10-Q, si lo hay. El 10-Q se agrega al índice después de leer los anuales: su balance trae el
+    cierre del ejercicio como comparativo, y no tiene que llegarle a un anual."""
+    def agregar_xbrl(periodos):
+        for periodo in periodos:
+            if propios or periodo["accn"] not in accns:
+                ruta = _xbrl_instancia(cik, periodo["accn"])
+                for tag, lista in (_hechos_xbrl(ruta, periodo) if ruta else {}).items():
+                    idx.setdefault(tag, []).extend(lista)
+
+    sub = _sec_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", f"sub_{cik}.json", refrescar)
+    anuales = _anuales(sub, anios, refrescar)
     facts = _sec_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", f"facts_{cik}.json",
                       refrescar)
     idx, accns = _indice(facts)
     propios = PROPIOS.get(symbol, {})
-    for anual in anuales:
-        if propios or anual["accn"] not in accns:
-            ruta = _xbrl_instancia(cik, anual["accn"])
-            for tag, lista in (_hechos_xbrl(ruta, anual) if ruta else {}).items():
-                idx.setdefault(tag, []).extend(lista)
+    agregar_xbrl(anuales)
     filas = [_fila(symbol, cik, anual, idx, propios) for anual in anuales]
     _saltos(filas)
+    periodos = _trimestre(sub, anuales)
+    if periodos:
+        agregar_xbrl(periodos[:1])
+        filas.insert(0, _doce_meses(filas[0], *(_fila(symbol, cik, p, idx, propios) for p in periodos)))
     return filas
 
 
 def _valuar(filas, cartera):
-    """Capitalización y ratios de cada ejercicio al cierre (fin); agrega la fila "hoy" de cada símbolo.
+    """Capitalización y ratios de cada ejercicio al cierre (fin); agrega la fila "hoy" de cada símbolo, que sale de la
+    primera: los 12 meses si los hay, si no el último anual.
 
     El split se mide entre las fechas de presentación: el precio de Yahoo ya viene en la base de acciones de hoy, y lo
     que hay que llevar a esa base son las acciones del anual, que son las de la carátula del día en que se presentó."""
@@ -296,7 +319,7 @@ def _valuar(filas, cartera):
         cierre = _serie(precios, "Close", symbol)
         splits = _serie(precios, "Stock Splits", symbol)
         mcap_hoy, p_hoy = _num(mrow["marketCap"]), _num(mrow["lastPrice"])
-        ultima = next((f for f in propias if f["acciones"]), None)
+        ultima = next((f for f in propias if f["acciones"] and _es_anual(f)), None)
         factor_adr = None
         if mcap_hoy and p_hoy and ultima:
             factor_adr = mcap_hoy / (p_hoy * ultima["acciones"])
@@ -327,17 +350,18 @@ def _imprimir(filas, cartera, anios, sin_cik, errores):
     print()
     for symbol in sorted({f["symbol"] for f in filas}):
         propias = [f for f in filas if f["symbol"] == symbol]
-        cab = propias[0]
+        cab = next(f for f in propias if _es_anual(f))
         print(f"=== {symbol} · {cab['form']} · {cab['moneda']} · CIK {cab['cik']}  (millones de {cab['moneda']})")
-        print(f"  {'FY':<8}{'presentado':<12}{'origen':<18}{'Res.neto':>10}{'FCF':>10}{'Dividendos':>11}"
+        print(f"  {'Base':<12}{'presentado':<12}{'origen':<18}{'Res.neto':>10}{'FCF':>10}{'Dividendos':>11}"
               f"{'P/E':>7}{'P/B':>6}{'FCF y':>7}{'Div y':>7}{'Payout':>7}{'DN/EBITDA':>10}{'ROE':>7}  banderas")
         for f in propias:
-            print(f"  {f['fin'][:7]:<8}{f['presentado']:<12}{f['origen']:<18}{_m(f['res_neto']):>10}{_m(f['fcf']):>10}"
+            print(f"  {_base(f):<12}{f['presentado']:<12}{f['origen']:<18}{_m(f['res_neto']):>10}{_m(f['fcf']):>10}"
                   f"{_m(f['dividendos']):>11}{_x(f['pe'], 1):>7}{_x(f['pb'], 2):>6}{_p(f['fcf_yield']):>7}"
                   f"{_p(f['div_yield']):>7}{_p(f['payout']):>7}{_x(f['dn_ebitda'], 1):>10}{_p(f['roe']):>7}  "
                   f"{f['banderas'].strip()}{' faltan:' + f['faltan'] if f['faltan'] else ''}")
 
-    anuales = [f for f in filas if f["presentado"] != "hoy"]
+    anuales = [f for f in filas if _es_anual(f)]
+    leidas = [f for f in filas if f["presentado"] != "hoy"]
     completos = [s for s in {f["symbol"] for f in anuales}
                  if sum(1 for f in anuales if f["symbol"] == s and not f["faltan"]) >= anios]
     print(f"\nCon {anios} ejercicios completos ({', '.join(CORE)}): {len(completos)} de {len(cartera)}")
@@ -346,27 +370,27 @@ def _imprimir(filas, cartera, anios, sin_cik, errores):
         propias = [f for f in anuales if f["symbol"] == s]
         detalle = "; ".join(f"{f['fin'][:4]}: {f['faltan']}" for f in propias if f["faltan"])
         print(f"  {s}: {len(propias)} anuales · {detalle or 'menos anuales que los pedidos'}")
-    huecos = [f"{f['symbol']} {f['fin'][:4]}" for f in anuales if "hueco" in f["banderas"]]
+    huecos = [f"{f['symbol']} {_base(f)}" for f in leidas if "hueco" in f["banderas"]]
     print(f"Hueco en el flujo de inversión (mapear etiquetas propias): {', '.join(huecos) or 'ninguno'}")
-    marcadas = sorted((f for f in anuales if f["revisar"]), key=lambda f: (f["symbol"], f["fin"]))
-    print(f"Para revisar: {len(marcadas)} ejercicios en {len({f['symbol'] for f in marcadas})} símbolos "
+    marcadas = sorted((f for f in leidas if f["revisar"]), key=lambda f: (f["symbol"], f["fin"]))
+    print(f"Para revisar: {len(marcadas)} períodos en {len({f['symbol'] for f in marcadas})} símbolos "
           "(ruta: otra alternativa lee más; salto: se aleja de sus vecinos; nosuma: el balance tiene más deuda)")
     for f in marcadas:
-        print(f"  {f['symbol']:<6}{f['fin'][:4]}  {f['revisar']}")
+        print(f"  {f['symbol']:<6}{_base(f):<12}{f['revisar']}")
     for (symbol, marca), (ejercicios, motivo) in REVISADOS.items():
         print(f"  revisado, no se marca: {symbol} {marca} {', '.join(ejercicios)}: {motivo}")
     print(f"Sin CIK en la SEC: {', '.join(sin_cik) or 'ninguno'}")
     for s, e in errores.items():
         print(f"Error {s}: {e}")
 
-    print("\nÚltimo ejercicio a la capitalización de hoy (propio | Yahoo)")
-    print(f"  {'Symbol':<8}{'P/E':>14}{'P/B':>14}{'FCF y':>16}{'Payout':>16}{'ROE':>16}{'Deuda M':>22}")
+    print("\nA la capitalización de hoy: 12 meses del último 10-Q o último anual (propio | Yahoo, que usa 12 meses)")
+    print(f"  {'Symbol':<8}{'Base':<12}{'P/E':>14}{'P/B':>14}{'FCF y':>16}{'Payout':>16}{'ROE':>16}{'Deuda M':>22}")
     for f in (f for f in filas if f["presentado"] == "hoy"):
         m = cartera[f["symbol"]]
         fcf_y = _num(m["freeCashflow"])
         fcfy_yahoo = fcf_y * f["fx_yahoo"] / f["mcap"] if fcf_y is not None and f["fx_yahoo"] else None
         deuda_y = _num(m["totalDebt"])
-        print(f"  {f['symbol']:<8}{_x(f['pe'], 1):>7}|{_x(_num(m['trailingPE']), 1):<6}"
+        print(f"  {f['symbol']:<8}{_base(f):<12}{_x(f['pe'], 1):>7}|{_x(_num(m['trailingPE']), 1):<6}"
               f"{_x(f['pb'], 2):>7}|{_x(_num(m['priceToBook']), 2):<6}"
               f"{_p(f['fcf_yield']):>8}|{_p(fcfy_yahoo):<7}{_p(f['payout']):>8}|{_p(_num(m['payoutRatio'])):<7}"
               f"{_p(f['roe']):>8}|{_p(_num(m['returnOnEquity'])):<7}"
@@ -378,8 +402,7 @@ def _imprimir_resultados(filas, cartera):
     moneda de cotización al promedio de cada ejercicio. Las acciones no se convierten."""
     print('\nEstado de resultados como TradingView ("*" calculado; n/d: la SEC no tiene la línea)')
     for symbol in sorted({f["symbol"] for f in filas}):
-        anuales = sorted((f for f in filas if f["symbol"] == symbol and f["presentado"] != "hoy"),
-                         key=lambda f: f["fin"])
+        anuales = sorted((f for f in filas if f["symbol"] == symbol and _es_anual(f)), key=lambda f: f["fin"])
         moneda, cotiza = anuales[-1]["moneda"], cartera[symbol]["currency"]
         print(f"\n=== {symbol} · {anuales[-1]['form']} · en TradingView, Currency: {cotiza}")
         print(f"  {'':<52}" + "".join(f"{f['fin'][:4]:>11}" for f in anuales))
@@ -411,8 +434,8 @@ def _guardar(filas, cartera):
             return _num(v)
         return (v.strip() or None) if isinstance(v, str) else v
 
-    anuales = [f for f in filas if f["presentado"] != "hoy"]
-    sin_moneda = sorted(f"{f['symbol']} {f['fin'][:4]}" for f in anuales if not f["moneda"])
+    anuales = [f for f in filas if _es_anual(f)]
+    sin_moneda =sorted(f"{f['symbol']} {f['fin'][:4]}" for f in anuales if not f["moneda"])
     a_guardar = [{c: a_bd(c, v) for c, v in f.items()}
                  | {"fx_fin": _num(f["fx"]), "moneda_cotizacion": cartera[f["symbol"]]["currency"]}
                  for f in anuales if f["moneda"]]
@@ -427,26 +450,44 @@ def _guardar(filas, cartera):
         print("\nvaloracion_sec: no se guardó nada, ver el error del logger Mysql")
 
 
-def _anuales(cik, n, refrescar):
+def _anuales(sub, n, refrescar):
     """Los últimos n anuales presentados, uno por ejercicio (el primero que se presentó), del más nuevo al más viejo.
     Cada uno lleva el sic de la empresa: "" es sin código, None que submissions no lo trae."""
-    sub = _sec_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", f"sub_{cik}.json", refrescar)
-    anuales = _anuales_de(sub["filings"]["recent"])
+    anuales = _filings_de(sub["filings"]["recent"], ANUALES)
     for archivo in sub["filings"].get("files", []):
         if len({a["fin"] for a in anuales}) >= n:
             break
-        anuales += _anuales_de(_sec_json(f"https://data.sec.gov/submissions/{archivo['name']}", archivo["name"],
-                                         refrescar))
+        anuales += _filings_de(_sec_json(f"https://data.sec.gov/submissions/{archivo['name']}", archivo["name"],
+                                         refrescar), ANUALES)
     por_fin = {}
     for anual in sorted(anuales, key=lambda a: a["presentado"]):
         por_fin.setdefault(anual["fin"], anual)
     return [dict(a, sic=sub.get("sic")) for a in sorted(por_fin.values(), key=lambda a: a["fin"], reverse=True)[:n]]
 
 
-def _anuales_de(bloque):
+def _trimestre(sub, anuales):
+    """(acumulado, anterior) del último 10-Q posterior al último anual: lo acumulado del ejercicio y lo mismo del año
+    anterior, que el 10-Q trae como comparativo. Los dos llevan el accn del 10-Q y la duración de lo acumulado (dias).
+    None si no hay 10-Q (quien presenta 20-F o 40-F no los presenta) o si no cae en el ejercicio que sigue al anual."""
+    if not anuales:
+        return None
+    ultimo = anuales[0]
+    trimestres = sorted((q for q in _filings_de(sub["filings"]["recent"], (TRIMESTRAL,)) if q["fin"] > ultimo["fin"]),
+                        key=lambda q: q["presentado"])
+    if not trimestres:
+        return None
+    q = max(trimestres, key=lambda t: t["fin"])
+    dias = (q["fin"] - ultimo["fin"]).days
+    if not DIAS_ACUMULADO[0] <= dias <= DIAS_ACUMULADO[1]:
+        return None
+    acumulado = dict(ultimo, **q, dias=(dias - TOL_ACUMULADO, dias + TOL_ACUMULADO))
+    return acumulado, dict(acumulado, fin=q["fin"] - timedelta(days=365))
+
+
+def _filings_de(bloque, formas):
     filas = zip(bloque["form"], bloque["accessionNumber"], bloque["filingDate"], bloque["reportDate"])
     return [{"form": form, "accn": accn, "presentado": presentado, "fin": date.fromisoformat(fin)}
-            for form, accn, presentado, fin in filas if form in ANUALES and fin]
+            for form, accn, presentado, fin in filas if form in formas and fin]
 
 
 def _indice(facts):
@@ -497,6 +538,25 @@ def _fila(symbol, cik, anual, idx, propios):
             fila["deuda"] = 0.0
             banderas.append("sin_deuda")
 
+    banderas += _derivados(fila)
+    fila["moneda"] = moneda
+    fila["origen"] = "/".join(o for o in ORDEN_ORIGEN if o in origenes)
+    fila["faltan"] = ",".join(c for c in CORE if fila[c] is None)
+    fila["banderas"] = " ".join(banderas)
+    fila["revisar"] = ""
+    # Un campo que quedó vacío (otra moneda, deuda_sin_leer) ya tiene su bandera
+    for campo, elegida, otra in rutas:
+        if fila[campo] is not None:
+            _marcar(fila, f"ruta:{campo}", f"{_tv(elegida)} (otra ruta {_tv(otra)})")
+    if fila["deuda"] is not None:
+        _deuda_no_sumada(fila, cik, anual, idx)
+    return fila
+
+
+def _derivados(fila):
+    """EBIT, EBITDA, FCF, deuda neta y el hueco del flujo de inversión, calculados en la fila. Devuelve las banderas
+    que agregan."""
+    banderas = []
     ebit = fila["res_operativo"]
     if ebit is None and fila["res_bruto"] is not None and fila["gastos_op"] is not None:
         ebit = fila["res_bruto"] - fila["gastos_op"]
@@ -515,18 +575,43 @@ def _fila(symbol, cik, anual, idx, propios):
     fila["hueco_inversion"] = round(1 - fila["capex"] / -inv, 3) if inv and inv < 0 and fila["capex"] else None
     if fila["hueco_inversion"] is not None and fila["hueco_inversion"] > UMBRAL_HUECO:
         banderas.append("hueco")
-    fila["moneda"] = moneda
-    fila["origen"] = "/".join(o for o in ORDEN_ORIGEN if o in origenes)
-    fila["faltan"] = ",".join(c for c in CORE if fila[c] is None)
+    return banderas
+
+
+def _doce_meses(anual, acumulado, anterior):
+    """Fila de los 12 meses que cierran en el 10-Q: el anual, más lo acumulado del ejercicio, menos lo mismo del año
+    anterior. Los saldos son los del balance del 10-Q, las acciones promedio se ponderan por los días y el BPA es la
+    suma de los trimestres, como en TradingView. Un flujo al que le falta una de las tres partes queda vacío: nunca se
+    completa con el anual. Las banderas y la auditoría son las de la lectura del 10-Q; las de _derivados se rehacen."""
+    fila = dict(acumulado)
+    peso = (date.fromisoformat(acumulado["fin"]) - date.fromisoformat(anual["fin"])).days / 365
+    misma = len({anual["moneda"], acumulado["moneda"], anterior["moneda"]} - {None}) <= 1
+    for campo in CAMPOS:
+        partes = (anual[campo], acumulado[campo], anterior[campo])
+        if campo in SALDOS:
+            continue
+        if not misma or any(p is None for p in partes):
+            fila[campo] = None
+        elif campo in ACCIONES:
+            fila[campo] = partes[0] + (partes[1] - partes[2]) * peso
+        else:
+            fila[campo] = partes[0] + partes[1] - partes[2]
+    banderas = [b for b in acumulado["banderas"].split() if b not in ("ebit_aprox", "hueco")]
+    banderas += _derivados(fila)
+    if not misma:
+        banderas.append("moneda:12m")
     fila["banderas"] = " ".join(banderas)
-    fila["revisar"] = ""
-    # Un campo que quedó vacío (otra moneda, deuda_sin_leer) ya tiene su bandera
-    for campo, elegida, otra in rutas:
-        if fila[campo] is not None:
-            _marcar(fila, f"ruta:{campo}", f"{_tv(elegida)} (otra ruta {_tv(otra)})")
-    if fila["deuda"] is not None:
-        _deuda_no_sumada(fila, cik, anual, idx)
+    fila["faltan"] = ",".join(c for c in CORE if fila[c] is None)
     return fila
+
+
+def _es_anual(fila):
+    return fila["form"] in ANUALES and fila["presentado"] != "hoy"
+
+
+def _base(fila):
+    """Qué período valúa la fila: "FY 2025-12" un anual, "12m 2026-09" los 12 meses que cierran en un 10-Q."""
+    return f"{'12m' if fila['form'] == TRIMESTRAL else 'FY'} {fila['fin'][:7]}"
 
 
 def _saltos(filas):
@@ -584,7 +669,7 @@ def _declara_deuda(idx, anual):
             continue
         for unidad, h in hechos:
             if "start" not in h and len(unidad) == 3 and unidad.isupper() and float(h["val"]) \
-                    and _mismo_periodo(h, anual["fin"]):
+                    and _mismo_periodo(h, anual):
                 return True
     return False
 
@@ -685,7 +770,7 @@ def _hecho(idx, tag, anual, original):
         propio = h["accn"] == anual["accn"]
         if original and not propio:
             continue
-        coincide = propio if tag in POR_ACCN else _mismo_periodo(h, anual["fin"])
+        coincide = propio if tag in POR_ACCN else _mismo_periodo(h, anual)
         if coincide:
             candidatos.append((not propio, h.get("filed", ""), unidad, h))
     if not candidatos:
@@ -696,18 +781,21 @@ def _hecho(idx, tag, anual, original):
         # Un filing posterior con el mismo valor y el signo contrario corrige un error de etiquetado, no reexpresa:
         # el 20-F 2021 de CIG etiquetó el resultado en -3.751 y los tres siguientes lo declaran +3.751.
         for u, x in idx.get(tag, ()):
-            if u == unidad and x["accn"] != h["accn"] and _mismo_periodo(x, anual["fin"]) \
+            if u == unidad and x["accn"] != h["accn"] and _mismo_periodo(x, anual) \
                     and float(x["val"]) == -val:
                 return -val, unidad, "api-post"
     return val, unidad, "api-post" if no_propio else h.get("origen", "api")
 
 
-def _mismo_periodo(h, fin):
+def _mismo_periodo(h, periodo):
+    """El hecho termina en el fin del período y es un saldo o dura lo que el período: un ejercicio, o lo acumulado del
+    ejercicio en un 10-Q (dias)."""
+    desde, hasta = periodo.get("dias", (330, 400))
     try:
         fin_h = date.fromisoformat(h["end"])
-        if abs((fin_h - fin).days) > TOL_FIN:
+        if abs((fin_h - periodo["fin"]).days) > TOL_FIN:
             return False
-        return "start" not in h or 330 <= (fin_h - date.fromisoformat(h["start"])).days <= 400
+        return "start" not in h or desde <= (fin_h - date.fromisoformat(h["start"])).days <= hasta
     except (KeyError, ValueError):
         return False
 

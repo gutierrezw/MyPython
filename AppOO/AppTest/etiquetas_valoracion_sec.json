@@ -2,7 +2,7 @@
   "leeme": [
     "Etiquetas de la SEC que lee AppTest/poc_valoracion_sec.py para cada campo. Un caso nuevo se arregla aquí, sin tocar el programa; git fecha cada cambio, que cambia también los valores de los ejercicios pasados.",
     "comunes: por campo, las alternativas en orden de preferencia. Vale la primera completa; las demás sirven a la auditoría (marca ruta).",
-    "propios: por símbolo, las etiquetas de la empresa que la API no trae: se leen del XBRL de cada anual. Van antes que las comunes, así que si están en el ejercicio, mandan. Se agregan cuando el detector marca hueco o la auditoría marca ruta, salto o nosuma y se identifica la etiqueta. También cambian el orden de las comunes para una empresa (ABEV, AMT, ENB).",
+    "propios: por símbolo, las etiquetas de la empresa que la API no trae: se leen del XBRL de cada anual y del 10-Q de los 12 meses. Van antes que las comunes, así que si están en el ejercicio, mandan. Completan también los 12 meses cuando el 10-Q declara el dato con otra etiqueta que el 10-K (AMT, UUUU, XIFR): la del anual va primero. Se agregan cuando el detector marca hueco o la auditoría marca ruta, salto o nosuma y se identifica la etiqueta. También cambian el orden de las comunes para una empresa (ABEV, AMT, ENB).",
     "revisados: por símbolo y marca de la auditoría, los ejercicios revisados con el dato correcto: no se vuelven a marcar.",
     "Alternativa: requeridos, opcionales, bandera y motivo, todos optativos. Cada componente es una lista de etiquetas y vale la primera que tenga dato. La alternativa vale si están todos sus requeridos, y los opcionales suman si están; sin requeridos, vale con cualquiera de sus opcionales. La bandera marca la fila que tomó esa alternativa.",
     "\"@nombre\" entre los componentes son los componentes de listas.nombre; entre las alternativas, las alternativas de grupos.nombre."
@@ -255,6 +255,11 @@
           {"requeridos": [["us-gaap:LongTermDebtAndCapitalLeaseObligations"],
                           ["us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent"]],
            "opcionales": [["us-gaap:ShortTermBorrowings"], ["us-gaap:CommercialPaper"]]}
+        ],
+        "dividendos": [
+          {"requeridos": [["us-gaap:PaymentsOfDividendsCommonStock", "us-gaap:PaymentsOfDividends"]]},
+          {"motivo": "El 10-Q declara PaymentsOfDividendsCommonStock solo por trimestre: lo acumulado del ejercicio va con la línea del flujo de caja, que suma los dividendos de las RSU (2026: 2.475,6 M contra 2.361,0 M en 2025). Va después de la del anual, que en 2025 lee 3.180,8 M contra 3.157,2 M de esta",
+           "requeridos": [["ext:PaymentsOfOrdinaryDividendsCommonStockAndShareBasedPaymentArrangement"]]}
         ]
       }
     },
@@ -304,6 +309,12 @@
       "campos": {
         "deuda": [
           {"requeridos": [["us-gaap:DebtLongtermAndShorttermCombinedAmount"]]}
+        ],
+        "capex": [
+          {"requeridos": [["us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+                           "us-gaap:PaymentsToAcquireProductiveAssets"]]},
+          {"motivo": "El 10-Q declara la compra de activo fijo como PaymentsToAcquireOtherPropertyPlantAndEquipment (2026: 14,5 M contra 9,8 M en 2025), que el 10-K no trae",
+           "requeridos": [["us-gaap:PaymentsToAcquireOtherPropertyPlantAndEquipment"]]}
         ]
       }
     },
@@ -314,6 +325,16 @@
           {"requeridos": [["us-gaap:LongTermDebtNoncurrent"], ["us-gaap:LongTermDebtCurrent"]]},
           {"requeridos": [["us-gaap:ConvertibleDebtFairValueDisclosures"]],
            "opcionales": [["us-gaap:LongTermDebtCurrent"]]}
+        ]
+      }
+    },
+    "XIFR": {
+      "motivo": "El 10-Q no declara la amortización con la etiqueta del 10-K (Depreciation: 544 M en 2025): lo acumulado del ejercicio va con OtherDepreciationAndAmortization (2026: 429 M contra 419 M en 2025), que en el anual 2025 da 564 M porque suma otras amortizaciones. Va después de la del anual",
+      "campos": {
+        "da": [
+          {"requeridos": [["us-gaap:DepreciationDepletionAndAmortization", "us-gaap:DepreciationAmortizationAndAccretionNet",
+                           "us-gaap:DepreciationAndAmortization", "us-gaap:Depreciation"]]},
+          {"requeridos": [["us-gaap:OtherDepreciationAndAmortization"]]}
         ]
       }
     }
