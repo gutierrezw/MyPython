@@ -291,6 +291,12 @@
           {"requeridos": [["us-gaap:LongTermDebtNoncurrent"], ["ext:ConvertibleDebenturesNoncurrent"]],
            "opcionales": [["us-gaap:LongTermDebtCurrent"], ["us-gaap:ShortTermBorrowings"]]},
           {"opcionales": ["@instrumentos_lp", "@instrumentos_cp"], "bandera": "deuda_suma"}
+        ],
+        "capex": [
+          {"requeridos": [["us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+                           "us-gaap:PaymentsToAcquireProductiveAssets"]]},
+          {"motivo": "Desde el 10-K 2026 la inversión en activo fijo e intangibles va en una etiqueta propia, PaymentsToAcquireCapitalAndIntangibleAssets (33,0 M en 2026), y el 10-Q la sigue. El 10-K 2026 reexpresa con ella 2024 y 2025 con los mismos importes que PaymentsToAcquireProductiveAssets (29,2 M y 32,9 M): es la misma línea renombrada",
+           "requeridos": [["ext:PaymentsToAcquireCapitalAndIntangibleAssets"]]}
         ]
       }
     },
