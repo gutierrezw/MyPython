@@ -38,13 +38,15 @@ son los del balance del 10-Q. Quien presenta 20-F o 40-F no publica trimestres e
 La fila "hoy" son los 12 meses, o el último anual si no los hay, a la capitalización de hoy, y es la que se compara con
 market (Yahoo), que usa 12 meses móviles: contra un anual la diferencia es esperable.
 
-Salida: tmp/poc_valoracion_sec.csv (una fila por símbolo y ejercicio) y el resumen en pantalla. Lo bajado de la SEC
-queda en tmp/sec_cache: companyfacts y submissions se reusan 7 días; el XBRL de un filing no cambia nunca.
+Salida: tmp/poc_valoracion_sec.csv (una fila por símbolo y período, más la de hoy) y el resumen en pantalla. Lo
+bajado de la SEC queda en tmp/sec_cache: companyfacts y submissions se reusan 7 días; el XBRL de un filing no cambia
+nunca.
 
---guardar escribe los anuales en valoracion_sec, un upsert por símbolo y ejercicio: los importes en la moneda de los
-estados, con los dos tipos de cambio que usó el cálculo (fx_prom y fx_fin). Sin --guardar no escribe en la BD. La
-fila "hoy" no se guarda: cambia con el precio cada día. Los 12 meses tampoco: valoracion_sec es un anual por fila. Un
-anual sin moneda tampoco: ningún importe se podría leer.
+--guardar escribe los anuales y los 12 meses en valoracion_sec, un upsert por símbolo y período (fin): los importes en
+la moneda de los estados, con los dos tipos de cambio que usó el cálculo (fx_prom y fx_fin). La fila de 12 meses va con
+form 10-Q y el accn de ese 10-Q; se calcula solo la del último 10-Q y la anterior queda en la tabla. Sin --guardar no
+escribe en la BD. La fila "hoy" no se guarda: cambia con el precio cada día. Una fila sin moneda tampoco: ningún importe
+se podría leer.
 
 --resultados imprime el estado de resultados con las líneas y el orden de TradingView, para compararlo renglón por
 renglón. Una línea que la empresa no declara y que sale de restar otras va con "*"; TradingView arma algunas que la
@@ -212,7 +214,7 @@ def main():
     ap.add_argument("--symbols", nargs="*")
     ap.add_argument("--tipoinv", default="Stock")
     ap.add_argument("--resultados", action="store_true", help="estado de resultados con las líneas de TradingView")
-    ap.add_argument("--guardar", action="store_true", help="upsert de los anuales en valoracion_sec")
+    ap.add_argument("--guardar", action="store_true", help="upsert de los anuales y los 12 meses en valoracion_sec")
     ap.add_argument("--refrescar", action="store_true", help="vuelve a bajar companyfacts y submissions")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -424,7 +426,8 @@ def _imprimir_resultados(filas, cartera):
 
 
 def _guardar(filas, cartera):
-    """Upsert de los anuales en valoracion_sec. `fx` pasa a `fx_fin` y la moneda de cotización sale de market."""
+    """Upsert de los anuales y los 12 meses en valoracion_sec. `fx` pasa a `fx_fin` y la moneda de cotización sale de
+    market."""
     def a_bd(campo, v):
         if campo in ACCIONES:
             return int(v) if v is not None else None
@@ -434,17 +437,18 @@ def _guardar(filas, cartera):
             return _num(v)
         return (v.strip() or None) if isinstance(v, str) else v
 
-    anuales = [f for f in filas if _es_anual(f)]
-    sin_moneda =sorted(f"{f['symbol']} {f['fin'][:4]}" for f in anuales if not f["moneda"])
+    leidas = [f for f in filas if f["presentado"] != "hoy"]
+    sin_moneda = sorted(f"{f['symbol']} {_base(f)}" for f in leidas if not f["moneda"])
     a_guardar = [{c: a_bd(c, v) for c, v in f.items()}
                  | {"fx_fin": _num(f["fx"]), "moneda_cotizacion": cartera[f["symbol"]]["currency"]}
-                 for f in anuales if f["moneda"]]
+                 for f in leidas if f["moneda"]]
     if sin_moneda:
         print(f"\nvaloracion_sec: sin moneda, no se guardan: {', '.join(sin_moneda)}")
     if not a_guardar:
         return
     if MarketScreen().insert_valoracion_sec(a_guardar):
-        print(f"\nvaloracion_sec: {len(a_guardar)} anuales enviados "
+        doce = sum(1 for f in a_guardar if f["form"] == TRIMESTRAL)
+        print(f"\nvaloracion_sec: {len(a_guardar) - doce} anuales y {doce} de 12 meses enviados "
               f"({len({f['symbol'] for f in a_guardar})} símbolos)")
     else:
         print("\nvaloracion_sec: no se guardó nada, ver el error del logger Mysql")
@@ -952,9 +956,13 @@ def _fx_promedio(fx_df, desde, hacia, fin):
 def _ajuste_split(splits, desde, hasta, acciones, acciones_ult):
     """(factor aplicado, factor del precio) para las acciones del anual. Un split de las acciones ordinarias mueve el
     conteo entre anuales y se aplica; un cambio de la relación ADR/acción, o un spin-off que yfinance registra como
-    split, también llega como split del precio, pero las acciones de la SEC no cambian, y no se aplica."""
-    tramo = splits[(splits.index > pd.Timestamp(desde)) & (splits.index <= pd.Timestamp(hasta))]
+    split, también llega como split del precio, pero las acciones de la SEC no cambian, y no se aplica. Los 12 meses se
+    presentan después del anual de referencia: el split entre los dos se deshace."""
+    antes, despues = sorted((pd.Timestamp(desde), pd.Timestamp(hasta)))
+    tramo = splits[(splits.index > antes) & (splits.index <= despues)]
     k = float(tramo[tramo > 0].prod()) if len(tramo) else 1.0
+    if desde > hasta:
+        k = 1 / k
     if k == 1.0:
         return 1.0, 1.0
     salto = acciones_ult / acciones

@@ -390,9 +390,12 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
 
 **`valoracion_sec`**
 
-- **Un anual de la SEC por símbolo y ejercicio** (`uq_valoracion_sec(symbol, fin)`), con los importes en la moneda de
-  los estados (`moneda`). Precio, `mcap` y múltiplos se miden al cierre del ejercicio (`fin`), con `fx_fin`, como los
-  publica TradingView. `presentado` es desde cuándo la foto semanal puede usar ese anual. Una reexpresión pisa la
+- **Una fila por símbolo y período** (`uq_valoracion_sec(symbol, fin)`), con los importes en la moneda de los estados
+  (`moneda`). Con `form` 10-K, 20-F o 40-F es el anual; con 10-Q, los 12 meses que cierran en ese 10-Q (anual +
+  acumulado del año − acumulado del año anterior), nunca el trimestre suelto. Cada corrida calcula solo el último 10-Q y
+  la fila anterior queda: corriendo una vez entre dos 10-Q, cada uno deja la suya desde el 2026-12-16. Quien presenta
+  20-F o 40-F tiene solo anuales. Precio, `mcap` y múltiplos se miden al cierre del período (`fin`), con `fx_fin`, como
+  los publica TradingView. `presentado` es desde cuándo la foto semanal puede usar ese período. Una reexpresión pisa la
   fila: lo que se vio queda en la foto semanal.
 - **`sic` vacío es un dato:** sin código y con `form` 10-K es una BDC; NULL es "no leído". `nii` se llena solo en una
   BDC, porque los aseguradores usan la misma etiqueta para su resultado de inversiones.

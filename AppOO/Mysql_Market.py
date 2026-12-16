@@ -1365,11 +1365,12 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
         return self._upsert("valoracion_historia", cols, ("account", "symbol", "fecha"), filas)
 
     def insert_valoracion_sec(self, filas: list) -> int:
-        """Upsert de los anuales de la SEC en valoracion_sec. filas = dicts con las columnas de la tabla.
+        """Upsert de los anuales y los 12 meses de la SEC en valoracion_sec. filas = dicts con las columnas de la tabla.
 
         Los importes van en la moneda de los estados (`moneda`); `precio` y `mcap`, en la de cotización, al cierre
-        del ejercicio (`fin`). Volver a cargar un ejercicio reescribe su fila (`uq_valoracion_sec`). El retorno es
-        el rowcount del upsert: sirve para detectar el fallo (0), no para contar filas."""
+        del período (`fin`). La fila de 12 meses lleva form 10-Q y cierra en ese 10-Q. Volver a cargar un período
+        reescribe su fila (`uq_valoracion_sec`). El retorno es el rowcount del upsert: sirve para detectar el fallo
+        (0), no para contar filas."""
         cols = (
             "symbol", "cik", "sic", "fin", "form", "accn", "presentado", "moneda", "moneda_cotizacion", "fx_prom",
             "fx_fin", "ingresos", "costo_ventas", "res_bruto", "gastos_op", "res_operativo", "res_antes_imp",
