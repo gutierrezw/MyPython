@@ -155,7 +155,9 @@
       {"requeridos": [["us-gaap:PaymentsToAcquirePropertyPlantAndEquipment", "us-gaap:PaymentsToAcquireProductiveAssets"]]},
       {"requeridos": [["ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
                        "ifrs-full:PurchaseOfPropertyPlantAndEquipment"]],
-       "opcionales": [["ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"]]}
+       "opcionales": [["ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"]]},
+      {"motivo": "Activo fijo, intangibles y otros no corrientes en una sola línea de IFRS, que ya suma los intangibles: PBR desde 2019 (8.556 en 2019). VALE la usa solo para el capex de mantenimiento y va con su etiqueta propia",
+       "requeridos": [["ifrs-full:PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"]]}
     ],
     "dividendos": [
       {"requeridos": [["us-gaap:PaymentsOfDividendsCommonStock", "us-gaap:PaymentsOfDividends",
@@ -227,13 +229,36 @@
       }
     },
     "VALE": {
-      "motivo": "Desde 2022 la deuda va solo con etiqueta propia (DebtContracts en 2022): préstamos y bonos, corriente y no corriente, sin el arrendamiento (GrossDebt lo suma) ni las debentures participativas. 2025 trae solo las dos partes. Antes, las dos partes de IFRS: ifrs-full:Borrowings suma el arrendamiento en 2021 y 2022 (13.782 contra 12.180 en 2021)",
+      "motivo": "Desde 2022 la deuda va solo con etiqueta propia (DebtContracts en 2022): préstamos y bonos, corriente y no corriente, sin el arrendamiento (GrossDebt lo suma) ni las debentures participativas. 2025 trae solo las dos partes. Antes, las dos partes de IFRS: ifrs-full:Borrowings suma el arrendamiento en 2021 y 2022 (13.782 contra 12.180 en 2021). Desde 2018 el capex total y desde 2022 el flujo operativo van solo con etiqueta propia",
       "campos": {
         "deuda": [
           {"requeridos": [["ext:LoansAndBorrowings", "ext:DebtContracts"]]},
           {"requeridos": [["ext:LoansBorrowingsAndNonCurrent"], ["ext:LoansBorrowingsAndCurrent"]]},
           {"requeridos": [["ifrs-full:LongtermBorrowings"],
                           ["ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings"]]}
+        ],
+        "capex": [
+          {"requeridos": [["ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+                           "ifrs-full:PurchaseOfPropertyPlantAndEquipment"]],
+           "opcionales": [["ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"]]},
+          {"motivo": "Desde 2018 el flujo de caja separa el capex de mantenimiento (la línea combinada de IFRS) de los proyectos (PaymentsForDevelopmentProjectExpenditure), y el total va con etiqueta propia: 2018 3.784 = 2.896 + 888. Desde 2024 se llama AcquisitionOfPropertyPlantAndEquipmentAndIntangibleAssets (6.447 en 2024)",
+           "requeridos": [["ext:PaymentsForCapitalExpenditure", "ext:AcquisitionOfPropertyPlantAndEquipmentAndIntangibleAssets"]]}
+        ],
+        "flujo_operativo": [
+          {"requeridos": [["us-gaap:NetCashProvidedByUsedInOperatingActivities",
+                           "us-gaap:NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+                           "ifrs-full:CashFlowsFromUsedInOperatingActivities",
+                           "ifrs-full:CashFlowsFromUsedInOperatingActivitiesContinuingOperations"]]},
+          {"motivo": "Desde 2022 el total, con las operaciones discontinuadas, va con etiqueta propia: 11.485 en 2022 (11.444 continuadas + 41)",
+           "requeridos": [["ext:CashFlowFromUsedInOperatingActivities"]]}
+        ]
+      }
+    },
+    "PBR": {
+      "motivo": "El capex de 2019 suma el bono de firma del excedente de la Cesión Onerosa (Búzios), 15.341, a la línea combinada de IFRS (8.556): 23.897. Es compra de un intangible y va en el capex",
+      "campos": {
+        "capex": [
+          {"requeridos": [["ext:PaymentsToAcquirePropertyPlantAndEquipmentAndIntangiblesAssetsIncludeBiddingForOilSurplusOfTransferOfRightsAgreement"]]}
         ]
       }
     },
@@ -301,12 +326,19 @@
       }
     },
     "CTRM": {
-      "motivo": "Las notas con partes relacionadas van en su propia línea, fuera de LongTermDebt: 5 M no corrientes en 2019 y 5 M corrientes en 2020, que dan 15,8 M y 18,2 M. Desde 2021 no hay",
+      "motivo": "Las notas con partes relacionadas van en su propia línea, fuera de LongTermDebt: 5 M no corrientes en 2019 y 5 M corrientes en 2020, que dan 15,8 M y 18,2 M. Desde 2021 no hay. El 20-F 2025 cambia la etiqueta del capex",
       "campos": {
         "deuda": [
           {"requeridos": [["us-gaap:LongTermDebt"]],
            "opcionales": [["us-gaap:NotesPayableRelatedPartiesNoncurrent"],
                           ["us-gaap:NotesPayableRelatedPartiesClassifiedCurrent"]]}
+        ],
+        "capex": [
+          {"requeridos": [["us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+                           "us-gaap:PaymentsToAcquireProductiveAssets"]]},
+          {"motivo": "El 20-F 2025 renombra la línea a PaymentsForCapitalImprovements (reexpresa 2023 y 2024 con los mismos importes: 0,6 M y 72,2 M) y suma aparte PaymentsToAcquireOtherPropertyPlantAndEquipment (0,19 M en 2025)",
+           "requeridos": [["us-gaap:PaymentsForCapitalImprovements"]],
+           "opcionales": [["us-gaap:PaymentsToAcquireOtherPropertyPlantAndEquipment"]]}
         ]
       }
     },
