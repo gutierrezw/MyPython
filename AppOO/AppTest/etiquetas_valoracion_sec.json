@@ -382,12 +382,17 @@
       }
     },
     "WKHS": {
-      "motivo": "En 2020 y 2021 los convertibles van a valor razonable en su propia línea del balance (ConvertibleDebtFairValueDisclosures: 197,7 M y 24,7 M), fuera de toda etiqueta de deuda. 2019 va primero con sus dos partes: la línea del convertible le llega solo de un filing posterior y es la parte no corriente (19,4 M)",
+      "motivo": "En 2020 y 2021 los convertibles van a valor razonable en su propia línea del balance (ConvertibleDebtFairValueDisclosures: 197,7 M y 24,7 M), fuera de toda etiqueta de deuda. 2019 va primero con sus dos partes: la línea del convertible le llega solo de un filing posterior y es la parte no corriente (19,4 M). El 10-K 2025 es una adquisición inversa: Motiv es la adquirente contable y sus comparativos son la historia de Motiv (patrimonio 2024: -40,8 M contra 44,3 M de Workhorse)",
       "campos": {
         "deuda": [
+          {"motivo": "2017: el pagaré de 5,75 M neto del descuento (4,76 M) es una línea del balance que el 10-K 2017 etiquetó como el descuento; el 10-K 2018 la declara con etiqueta propia en el comparativo",
+           "requeridos": [["us-gaap:LongTermDebt"], ["ext:NotesPayableLessUnamortizedDiscountAndDebtIssuanceCosts"]]},
           {"requeridos": [["us-gaap:LongTermDebtNoncurrent"], ["us-gaap:LongTermDebtCurrent"]]},
           {"requeridos": [["us-gaap:ConvertibleDebtFairValueDisclosures"]],
-           "opcionales": [["us-gaap:LongTermDebtCurrent"]]}
+           "opcionales": [["us-gaap:LongTermDebtCurrent"]]},
+          {"motivo": "2023 y 2024: el convertible corriente es la única deuda del balance (20,2 y 10,5 M). Va antes que DebtCurrent, que llega solo del 10-K 2025 y es la deuda de Motiv (76,3 y 68,4 M)",
+           "requeridos": [["us-gaap:ConvertibleNotesPayableCurrent"]],
+           "opcionales": [["us-gaap:ConvertibleLongTermNotesPayable"]]}
         ]
       }
     },
@@ -411,7 +416,13 @@
     },
     "UUUU": {
       "ruta:deuda": {"ejercicios": ["2018", "2019"],
-                     "motivo": "la otra ruta cuenta dos veces el convertible: en 2018, 15,9 M y la reclasificación a corriente de un filing posterior (16,4 M); en 2019, LongTermDebtCurrent (16,9 M) ya lo incluye y la suma por instrumento le agrega el convertible corriente (16,4 M)"}
+                     "motivo": "la otra ruta cuenta dos veces el convertible: en 2018, 15,9 M y la reclasificación a corriente de un filing posterior (16,4 M); en 2019, LongTermDebtCurrent (16,9 M) ya lo incluye y la suma por instrumento le agrega el convertible corriente (16,4 M)"},
+      "salto:deuda": {"ejercicios": ["2025"],
+                      "motivo": "convertibles senior de 700 M emitidos el 3 de octubre de 2025 (674,7 M netos de costos); de 2020 a 2024 no tuvo deuda"}
+    },
+    "WKHS": {
+      "ruta:deuda": {"ejercicios": ["2016", "2017", "2023", "2024"],
+                     "motivo": "2016: NotesPayable (13,5 M) es de una nota, no del balance, cuyo pasivo corriente es 4,3 M; 2017: la suma por instrumento cuenta dos veces el pagaré de 5,75 M (LongTermNotesPayable y SeniorNotesCurrent del 10-K 2018); 2023 y 2024: DebtCurrent (76,3 y 68,4 M) es la deuda de Motiv, del 10-K 2025"}
     }
   }
 }
