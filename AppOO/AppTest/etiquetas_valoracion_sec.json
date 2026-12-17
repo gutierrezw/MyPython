@@ -157,7 +157,9 @@
                        "ifrs-full:PurchaseOfPropertyPlantAndEquipment"]],
        "opcionales": [["ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"]]},
       {"motivo": "Activo fijo, intangibles y otros no corrientes en una sola línea de IFRS, que ya suma los intangibles: PBR desde 2019 (8.556 en 2019). VALE la usa solo para el capex de mantenimiento y va con su etiqueta propia",
-       "requeridos": [["ifrs-full:PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"]]}
+       "requeridos": [["ifrs-full:PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"]]},
+      {"motivo": "Obra y mejoras de los inmuebles de un REIT: DLR (improvements to and advances for investments in real estate, 3.181,2 M en 2025). Las compras de inmuebles y de empresas quedan fuera, como en el resto",
+       "requeridos": [["us-gaap:PaymentsToDevelopRealEstateAssets"]]}
     ],
     "dividendos": [
       {"requeridos": [["us-gaap:PaymentsOfDividendsCommonStock", "us-gaap:PaymentsOfDividends",
@@ -263,13 +265,36 @@
       }
     },
     "BABA": {
-      "motivo": "Sin total: la parte corriente de los préstamos bancarios va con etiqueta propia desde 2020 (antes DebtCurrent o ShortTermBorrowings), y la suma genérica no suma las notas corrientes cuando hay DebtCurrent",
+      "motivo": "Sin total: la parte corriente de los préstamos bancarios va con etiqueta propia desde 2020 (antes DebtCurrent o ShortTermBorrowings), y la suma genérica no suma las notas corrientes cuando hay DebtCurrent. El capex son dos líneas hasta el 20-F 2020 y una propia desde el 2021",
       "campos": {
         "deuda": [
           {"opcionales": [["ext:BankBorrowingsCurrent", "us-gaap:DebtCurrent", "us-gaap:ShortTermBorrowings"],
                           ["us-gaap:SeniorNotesCurrent"], ["us-gaap:LongTermLoansFromBank"],
                           ["us-gaap:SeniorLongTermNotes"], ["us-gaap:ConvertibleDebtNoncurrent"]],
            "bandera": "deuda_suma"}
+        ],
+        "capex": [
+          {"motivo": "El activo fijo y, aparte, los derechos de uso de la tierra con la obra en curso de los campus (2020: 24.662 + 7.888). Los 20-F 2017 y 2018 juntan el activo fijo con intangibles y licencias de contenido (25.809 en 2018): van con el activo fijo del 20-F 2019, que los separa (15.601). Los intangibles quedan fuera, como en las comunes de US GAAP",
+           "requeridos": [["us-gaap:PaymentsToAcquireOtherPropertyPlantAndEquipment"],
+                          ["ext:PaymentsToAcquireLandUseRightsAndConstructionInProgress"]]},
+          {"motivo": "Desde el 20-F 2021 las dos en una sola línea propia: 41.450 en 2021, 126.063 en 2026",
+           "requeridos": [["ext:PaymentsToAcquireLandUseRightsPropertyAndEquipment"]]}
+        ]
+      }
+    },
+    "BTG": {
+      "motivo": "El capex va con etiqueta propia en toda la serie con XBRL, desde el 40-F 2017: 863,1 M en 2025, de 892,7 M del flujo de inversión",
+      "campos": {
+        "capex": [{"requeridos": [["ext:PaymentsForCapitalExpenditures"]]}]
+      }
+    },
+    "MPT": {
+      "motivo": "El flujo de caja no trae una línea de capex: va la suma de las dos líneas propias de obra y mejoras, construcción en curso (80,0 M en 2025) y adiciones de capital y otras inversiones (73,8 M). Esta última va como PaymentsToAcquireOtherInvestments hasta 2018: el 10-K 2019 reexpresa 2017 y 2018 con los mismos importes (95,0 M y 138,4 M). Las compras de inmuebles (142,1 M en 2025) y los préstamos quedan fuera, como en DLR",
+      "campos": {
+        "capex": [
+          {"requeridos": [["ext:ConstructionInProgressEquipmentAndOther"],
+                          ["ext:PaymentsForCapitalAdditionsAndOtherInvestmentsNet",
+                           "us-gaap:PaymentsToAcquireOtherInvestments"]]}
         ]
       }
     },
