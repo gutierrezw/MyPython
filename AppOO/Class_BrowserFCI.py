@@ -204,12 +204,12 @@ class BrowserFCI:
         return asyncio.run(self._bbva_async(profile_dir, nro_doc, usuario, clave, destino, prefijo))
 
     async def _sant_login(self, page, usuario: str, clave: str):
-        """Login Santander usando perfil persistente Chrome — autofill llena las credenciales."""
+        """Login Santander escribiendo las credenciales de fin_banks — no depende del autofill de Chrome."""
         await page.goto(self._SANT_URL_LOGIN, wait_until="domcontentloaded", timeout=_TIMEOUT)
 
-        # Esperar que el form cargue y Chrome autofill complete los campos
-        await page.locator(self._SANT_SEL_PASS).wait_for(state="visible", timeout=_TIMEOUT)
-        await page.wait_for_timeout(3_000)
+        await page.locator(self._SANT_SEL_USER).wait_for(state="visible", timeout=_TIMEOUT)
+        await page.locator(self._SANT_SEL_USER).fill(usuario)
+        await page.locator(self._SANT_SEL_PASS).fill(clave)
 
         await page.locator("button.button-login").click()
         await self._wait_nav(page)
@@ -231,7 +231,6 @@ class BrowserFCI:
     ) -> str | None:
         from playwright.async_api import async_playwright, TimeoutError as AsyncTimeout
 
-        page = None
         try:
             async with async_playwright() as pw:
                 ctx = await pw.chromium.launch_persistent_context(
@@ -241,11 +240,21 @@ class BrowserFCI:
                     args=["--disable-blink-features=AutomationControlled"],
                 )
                 page = await ctx.new_page()
-                await self._sant_login(page, usuario, clave)
-                await self._sant_navegar_descarga(page)
-                async with page.expect_download(timeout=_TIMEOUT) as dl_info:
-                    await page.locator('[data-testid="downloadLink"]').click()
-                download = await dl_info.value
+                try:
+                    await self._sant_login(page, usuario, clave)
+                    await self._sant_navegar_descarga(page)
+                    async with page.expect_download(timeout=_TIMEOUT) as dl_info:
+                        await page.locator('[data-testid="downloadLink"]').click()
+                    download = await dl_info.value
+                except Exception:
+                    # captura con el navegador vivo: fuera del async with la pagina ya esta cerrada
+                    shot = os.path.join(os.environ.get("APPOO_TMP", "tmp"), "sant_timeout.png")
+                    try:
+                        await page.screenshot(path=shot, full_page=True)
+                        _logger.error(f"Santander falla en {page.url} - screenshot: {shot}")
+                    except Exception as shot_err:
+                        _logger.error(f"Santander: screenshot fallido: {shot_err}")
+                    raise
                 nombre = download.suggested_filename or f"{prefijo}{date.today().strftime('%Y-%m-%d')}.xlsx"
                 ruta = os.path.join(destino, nombre)
                 await download.save_as(ruta)
@@ -253,13 +262,6 @@ class BrowserFCI:
                 _logger.warning(f"download_santander: guardado en {ruta}")
                 return ruta
         except AsyncTimeout as e:
-            try:
-                shot = os.path.join(os.environ.get("APPOO_TMP", "tmp"), "sant_timeout.png")
-                if page:
-                    await page.screenshot(path=shot, full_page=True)
-                    _logger.error(f"Santander timeout screenshot: {shot}")
-            except Exception:
-                pass
             self._set_blocked(f"Santander timeout: {e}")
         except Exception as e:
             _logger.error(f"Santander: {type(e).__name__}: {e}")
