@@ -5,14 +5,18 @@ Por cada acción de la cartera de Stock:
   2. submissions → los últimos N anuales presentados (10-K, 20-F, 40-F), uno por ejercicio
   3. companyfacts → los campos de cada ejercicio. Cada campo tiene alternativas de etiquetas en orden de preferencia;
      vale el número tal como salió en el anual de ese ejercicio (lo que se sabía ese día), no el reexpresado después
-  4. anual que la API no trae, o empresa con etiquetas propias mapeadas (propios) → el XBRL de ese filing
+  4. anual que la API no trae, empresa con etiquetas propias mapeadas (propios) o carátula sin total → el XBRL de ese
+     filing. Quien tiene más de una clase de acciones las declara en la carátula solo por clase, y la API no trae los
+     hechos con dimensiones: "etiqueta#clases" es su suma (SMR, LUNR)
   5. flujo de inversión que el capex no explica → bandera "hueco": hay que mapear las etiquetas propias de la
      empresa. El hueco nunca se rellena con un supuesto
   6. ratios al cierre de cada ejercicio (fin), con el precio y el tipo de cambio de ese día, como los publica
-     TradingView. La capitalización de ese día es el precio de Yahoo por las acciones de la SEC del período, llevadas
-     a los títulos que cotizan con el cociente de hoy: capitalización / precio de una sola consulta a Yahoo, sobre las
-     acciones de la SEC más recientes. Así no depende de la relación ADR/acción, que Yahoo no informa. El precio de
-     Yahoo viene ajustado por los splits; el ajuste se deshace salvo en un cambio de la relación ADR/acción
+     TradingView. La capitalización de ese día es el precio de Yahoo por las acciones de la SEC del período. En quien
+     presenta 20-F o 40-F se llevan a los títulos que cotizan con el cociente de hoy: capitalización / precio de una
+     sola consulta a Yahoo, sobre las acciones de la SEC más recientes. Así no depende de la relación ADR/acción, que
+     Yahoo no informa. Quien presenta 10-K no tiene ADR y no lleva cociente: Yahoo cuenta solo la clase que cotiza
+     (SMR, LUNR) y llegó a usar acciones viejas (T, SWK, PSEC, UUUU, DLR: entre 4% y 9%). El precio de Yahoo viene
+     ajustado por los splits; el ajuste se deshace salvo en un cambio de la relación ADR/acción
 
 Un campo sin dato queda vacío y el ratio que lo usa no se calcula. Capex: en US-GAAP solo PP&E (las licencias de
 espectro de un telco no entran, como en Yahoo); en IFRS PP&E + intangibles, donde viven el software y la
@@ -38,7 +42,8 @@ lo acumulado del ejercicio en el 10-Q, menos lo mismo del año anterior, que el 
 son los del balance del 10-Q. Quien presenta 20-F o 40-F no publica trimestres en XBRL y se queda con el anual.
 
 La fila "hoy" son los 12 meses, o el último anual si no los hay, a la capitalización de hoy, y es la que se compara con
-market (Yahoo), que usa 12 meses móviles: contra un anual la diferencia es esperable.
+market (Yahoo), que usa 12 meses móviles: contra un anual la diferencia es esperable. En quien presenta 10-K esa
+capitalización es el último cierre por las acciones de la SEC de esa fila; en quien presenta 20-F o 40-F, la de Yahoo.
 
 Salida: tmp/poc_valoracion_sec.csv (una fila por símbolo y período, más la de hoy) y el resumen en pantalla. Lo
 bajado de la SEC queda en tmp/sec_cache: companyfacts y submissions se reusan 7 días; el XBRL de un filing no cambia
@@ -118,7 +123,11 @@ MIN_SALTO = 4
 ABSOLUTOS = {"capex", "dividendos", "intereses", "da", "costo_ventas"}
 ACCIONES = {"acciones", "acciones_prom", "acciones_dil"}
 POR_ACCION = {"bpa", "bpa_diluido"}
-POR_ACCN = {"dei:EntityCommonStockSharesOutstanding"}
+CARATULA = "dei:EntityCommonStockSharesOutstanding"
+POR_ACCN = {CARATULA}
+# Un hecho cuya única dimensión es la clase de acción entra en "etiqueta#clases", sumado entre las clases
+EJE_CLASES = "StatementClassOfStockAxis"
+SUFIJO_CLASES = "#clases"
 PREFIJOS = (("fasb.org/us-gaap", "us-gaap"), ("ifrs-full", "ifrs-full"), ("xbrl.sec.gov/dei", "dei"),
             ("fasb.org/srt", "srt"))
 # Un saldo con este nombre, en cualquier taxonomía, es indicio de deuda: si hay uno distinto de 0, la deuda no se
@@ -283,10 +292,12 @@ def _cartera(tipoinv, symbols):
 def _filas_symbol(symbol, cik, anios, refrescar):
     """Una fila por anual con los campos del ejercicio, su origen y las banderas; delante, la de los 12 meses que
     cierran en el último 10-Q, si lo hay. El 10-Q se agrega al índice después de leer los anuales: su balance trae el
-    cierre del ejercicio como comparativo, y no tiene que llegarle a un anual."""
+    cierre del ejercicio como comparativo, y no tiene que llegarle a un anual. El XBRL de un filing se lee si la API
+    no lo trae, si la empresa tiene etiquetas propias o si su carátula no tiene total: las acciones van por clase."""
     def agregar_xbrl(periodos):
         for periodo in periodos:
-            if propios or periodo["accn"] not in accns:
+            caratula = any(h["accn"] == periodo["accn"] for _, h in idx.get(CARATULA, ()))
+            if propios or periodo["accn"] not in accns or not caratula:
                 ruta = _xbrl_instancia(cik, periodo["accn"])
                 for tag, lista in (_hechos_xbrl(ruta, periodo) if ruta else {}).items():
                     idx.setdefault(tag, []).extend(lista)
@@ -311,11 +322,12 @@ def _valuar(filas, cartera):
     """Capitalización y ratios de cada período al cierre (fin); agrega la fila "hoy" de cada símbolo, que sale de la
     primera: los 12 meses si los hay, si no el último anual.
 
-    La capitalización es el precio de Yahoo por las acciones de la SEC de la fila, por un factor: los títulos que
-    cotizan hoy (capitalización / precio de una sola consulta a Yahoo) sobre las acciones de la fila de referencia, la
-    presentada más tarde. El factor es la relación ADR/acción; en quien presenta 10-K da 1. El precio de Yahoo ya viene
-    en la base de acciones de hoy, y las acciones de cada fila son las de la carátula del día en que se presentó: se
-    deshacen los splits entre ese día y el de la referencia (_ajuste_split)."""
+    La capitalización es el precio de Yahoo por las acciones de la SEC de la fila, por un factor. En quien presenta
+    20-F o 40-F son los títulos que cotizan hoy (capitalización / precio de una sola consulta a Yahoo) sobre las
+    acciones de la fila de referencia, la presentada más tarde: la relación ADR/acción. Quien presenta 10-K no tiene
+    ADR y el factor es 1: el de Yahoo cuenta solo la clase que cotiza y puede venir con acciones viejas. El precio de
+    Yahoo ya viene en la base de acciones de hoy, y las acciones de cada fila son las de la carátula del día en que se
+    presentó: se deshacen los splits entre ese día y el de la referencia, o hasta hoy sin factor (_ajuste_split)."""
     if not filas:
         return
     symbols = sorted({f["symbol"] for f in filas})
@@ -334,17 +346,23 @@ def _valuar(filas, cartera):
         splits = _serie(precios, "Stock Splits", symbol)
         splits = splits[splits > 0]
         aplica = _splits_aplicables(splits, propias)
-        mcap_hoy, p_hoy, bandera = _capitalizacion_hoy(symbol, mrow)
         ref = max((f for f in propias if f["acciones"]), key=lambda f: f["presentado"], default=None)
-        factor = mcap_hoy / (p_hoy * ref["acciones"]) if mcap_hoy and p_hoy and ref else None
+        if ref and ref["form"] not in EXTRANJEROS:
+            p_hoy, bandera, factor, hasta = _al_dia(cierre, None), "", 1.0, date.today().isoformat()
+            k_hoy = _ajuste_split(splits, aplica, ref["presentado"], hasta, ref["acciones"], ref["acciones"])[0]
+            mcap_hoy = p_hoy * k_hoy * ref["acciones"] if p_hoy else None
+        else:
+            mcap_hoy, p_hoy, bandera = _capitalizacion_hoy(symbol, mrow)
+            factor = mcap_hoy / (p_hoy * ref["acciones"]) if mcap_hoy and p_hoy and ref else None
+            hasta = ref["presentado"] if ref else None
         for fila in propias:
             fila["precio"] = _al_dia(cierre, fila["fin"])
             fila["fx"] = _fx(fx_df, fila["moneda"], mrow["currency"], fila["fin"])
             fila["fx_prom"] = _fx_promedio(fx_df, fila["moneda"], mrow["currency"], fila["fin"])
             fila["mcap"] = None
             if fila["precio"] and fila["acciones"] and factor:
-                k, sin_aplicar = _ajuste_split(splits, aplica, fila["presentado"], ref["presentado"],
-                                               fila["acciones"], ref["acciones"])
+                k, sin_aplicar = _ajuste_split(splits, aplica, fila["presentado"], hasta, fila["acciones"],
+                                               ref["acciones"])
                 fila["mcap"] = fila["precio"] * k * fila["acciones"] * factor
                 if k != 1.0:
                     fila["banderas"] += f" split×{k:.3g}"
@@ -782,19 +800,20 @@ def _primero(idx, tags, anual):
 
 
 def _hecho(idx, tag, anual, original):
+    por_accn = tag.partition("#")[0] in POR_ACCN
     candidatos = []
     for unidad, h in idx.get(tag, ()):
         propio = h["accn"] == anual["accn"]
         if original and not propio:
             continue
-        coincide = propio if tag in POR_ACCN else _mismo_periodo(h, anual)
+        coincide = propio if por_accn else _mismo_periodo(h, anual)
         if coincide:
             candidatos.append((not propio, h.get("filed", ""), unidad, h))
     if not candidatos:
         return None
     no_propio, _, unidad, h = min(candidatos, key=lambda c: (c[0], c[1]))
     val = float(h["val"])
-    if not no_propio and val and tag not in POR_ACCN:
+    if not no_propio and val and not por_accn:
         # Un filing posterior con el mismo valor y el signo contrario corrige un error de etiquetado, no reexpresa:
         # el 20-F 2021 de CIG etiquetó el resultado en -3.751 y los tres siguientes lo declaran +3.751.
         for u, x in idx.get(tag, ()):
@@ -871,9 +890,10 @@ def _archivo_filing(cik, accn, ruta, elegir):
 
 def _hechos_xbrl(ruta, anual, dimensiones=False):
     """{tag: [(unidad, hecho)]} con los hechos numéricos del XBRL, en la forma de companyfacts: sin dimensiones, salvo
-    que se pidan (y entonces sin decir cuáles)."""
+    que se pidan (y entonces sin decir cuáles). Los que tienen por única dimensión la clase de acción entran además en
+    "tag#clases", sumados entre las clases de cada período."""
     raiz = ET.parse(ruta).getroot()
-    contextos, unidades, hechos = {}, {}, {}
+    contextos, unidades, hechos, clases = {}, {}, {}, {}
     for el in raiz:
         local = el.tag.rpartition("}")[2] if isinstance(el.tag, str) else ""
         if local == "context":
@@ -889,22 +909,39 @@ def _hechos_xbrl(ruta, anual, dimensiones=False):
         except ValueError:
             continue
         uri, _, local = el.tag[1:].partition("}")
-        hecho = dict(ctx, val=val, accn=anual["accn"], filed=anual["presentado"], origen="xbrl")
-        hechos.setdefault(f"{_prefijo(uri)}:{local}", []).append((unidad, hecho))
+        tag = f"{_prefijo(uri)}:{local}"
+        periodo = {k: v for k, v in ctx.items() if k != "clase"}
+        if "clase" in ctx:
+            # Una vez por clase: un inline repite el hecho donde aparece
+            clases.setdefault((tag, unidad, tuple(periodo.items())), {})[ctx["clase"]] = val
+            if not dimensiones:
+                continue
+        hecho = dict(periodo, val=val, accn=anual["accn"], filed=anual["presentado"], origen="xbrl")
+        hechos.setdefault(tag, []).append((unidad, hecho))
+    for (tag, unidad, periodo), por_clase in clases.items():
+        hecho = dict(periodo, val=sum(por_clase.values()), accn=anual["accn"], filed=anual["presentado"], origen="xbrl")
+        hechos.setdefault(tag + SUFIJO_CLASES, []).append((unidad, hecho))
     return hechos
 
 
 def _contexto(el, dimensiones):
-    """{start, end} o {end} del contexto; None si lleva dimensiones y no se piden."""
-    datos = {}
+    """{start, end} o {end} del contexto, con "clase" si su única dimensión es la clase de acción; None si lleva otras
+    dimensiones y no se piden."""
+    datos, clases, otras = {}, [], False
     for sub in el.iter():
         local = sub.tag.rpartition("}")[2]
-        if local in ("segment", "scenario") and not dimensiones:
-            return None
-        if local == "startDate":
+        if local == "explicitMember" and sub.get("dimension", "").rpartition(":")[2] == EJE_CLASES:
+            clases.append(sub.text.strip())
+        elif local in ("explicitMember", "typedMember", "scenario"):
+            otras = True
+        elif local == "startDate":
             datos["start"] = sub.text.strip()
         elif local in ("endDate", "instant"):
             datos["end"] = sub.text.strip()
+    if len(clases) == 1 and not otras:
+        datos["clase"] = clases[0]
+    elif (clases or otras) and not dimensiones:
+        return None
     return datos
 
 
@@ -967,7 +1004,8 @@ def _fx_promedio(fx_df, desde, hacia, fin):
 
 
 def _capitalizacion_hoy(symbol, mrow):
-    """(capitalización, precio, bandera) de hoy, de una sola consulta a Yahoo: el cociente son los títulos que cotizan.
+    """(capitalización, precio, bandera) de hoy de quien presenta 20-F o 40-F, de una sola consulta a Yahoo: el
+    cociente son los títulos que cotizan.
     Si Yahoo no contesta, los de market con la bandera "mcap_market": se escriben en momentos distintos, y el cociente
     llegó a errar en un 30% (CHPT, 2026-12-19)."""
     try:
@@ -1049,8 +1087,8 @@ def _split_en_promedios(idx, splits, dia):
 
 def _ajuste_split(splits, aplica, desde, hasta, acciones, acciones_ref):
     """(factor aplicado, factor sin aplicar) de los splits entre `desde`, el día en que se presentó la fila, y `hasta`,
-    el de la referencia. Los que _splits_aplicables no decide se aplican si el salto de las acciones entre las dos
-    filas se parece más a su producto que a 1."""
+    el de la referencia, u hoy. Los que _splits_aplicables no decide se aplican si el salto de las acciones entre las
+    dos filas se parece más a su producto que a 1."""
     tramo = splits[(splits.index > pd.Timestamp(desde)) & (splits.index <= pd.Timestamp(hasta))]
     k, sin_aplicar, dudosos = 1.0, 1.0, 1.0
     for dia, valor in tramo.items():

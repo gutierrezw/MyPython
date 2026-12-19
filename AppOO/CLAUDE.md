@@ -396,9 +396,11 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   la fila anterior queda: corriendo una vez entre dos 10-Q, cada uno deja la suya desde el 2026-12-16. Quien presenta
   20-F o 40-F tiene solo anuales. Precio, `mcap` y múltiplos se miden al cierre del período (`fin`), con `fx_fin`, como
   los publica TradingView. `mcap` es el cierre de Yahoo, con sus splits deshechos salvo un cambio de la relación
-  ADR/acción de quien presenta 20-F o 40-F, por las acciones de la SEC y por el factor ADR de hoy (capitalización /
-  precio de una sola consulta a Yahoo, sobre las acciones de la fila más reciente). `presentado` es desde cuándo la
-  foto semanal puede usar ese período. Una reexpresión pisa la fila: lo que se vio queda en la foto semanal.
+  ADR/acción de quien presenta 20-F o 40-F, por las acciones de la SEC. Solo en 20-F o 40-F va además por el factor
+  ADR de hoy (capitalización / precio de una sola consulta a Yahoo, sobre las acciones de la fila más reciente): en
+  10-K, Yahoo cuenta solo la clase que cotiza. `acciones` es la carátula; si solo trae cada clase, la suma de las
+  clases (SMR, LUNR). `presentado` es desde cuándo la foto semanal puede usar ese período. Una reexpresión pisa la
+  fila: lo que se vio queda en la foto semanal.
 - **`sic` vacío es un dato:** sin código y con `form` 10-K es una BDC; NULL es "no leído". `nii` se llena solo en una
   BDC, porque los aseguradores usan la misma etiqueta para su resultado de inversiones.
 - **Hoy la escribe solo `AppTest/poc_valoracion_sec.py --guardar`**, con la cartera de Stock. `faltan` lista lo que

@@ -5,7 +5,8 @@
     "propios: por símbolo, las etiquetas de la empresa que la API no trae: se leen del XBRL de cada anual y del 10-Q de los 12 meses. Van antes que las comunes, así que si están en el ejercicio, mandan. Completan también los 12 meses cuando el 10-Q declara el dato con otra etiqueta que el 10-K (AMT, UUUU, XIFR): la del anual va primero. Se agregan cuando el detector marca hueco o la auditoría marca ruta, salto o nosuma y se identifica la etiqueta. También cambian el orden de las comunes para una empresa (ABEV, AMT, ENB).",
     "revisados: por símbolo y marca de la auditoría, los ejercicios revisados con el dato correcto: no se vuelven a marcar.",
     "Alternativa: requeridos, opcionales, bandera y motivo, todos optativos. Cada componente es una lista de etiquetas y vale la primera que tenga dato. La alternativa vale si están todos sus requeridos, y los opcionales suman si están; sin requeridos, vale con cualquiera de sus opcionales. La bandera marca la fila que tomó esa alternativa.",
-    "\"@nombre\" entre los componentes son los componentes de listas.nombre; entre las alternativas, las alternativas de grupos.nombre."
+    "\"@nombre\" entre los componentes son los componentes de listas.nombre; entre las alternativas, las alternativas de grupos.nombre.",
+    "\"etiqueta#clases\" es la suma entre las clases de acción de los hechos cuya única dimensión es la clase, leídos del XBRL del filing: quien tiene más de una clase declara la carátula solo por clase, sin total (SMR, LUNR). Supone que todas las clases valen lo mismo por acción: no sirve para clases con otra relación económica (BRK A y B)."
   ],
   "listas": {
     "instrumentos_lp": {
@@ -204,7 +205,7 @@
     ],
     "acciones": [
       {"requeridos": [["dei:EntityCommonStockSharesOutstanding", "ifrs-full:NumberOfSharesOutstanding",
-                       "us-gaap:CommonStockSharesOutstanding", "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+                       "dei:EntityCommonStockSharesOutstanding#clases", "us-gaap:CommonStockSharesOutstanding", "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
                        "ifrs-full:AdjustedWeightedAverageShares", "ifrs-full:WeightedAverageShares"]]}
     ]
   },
@@ -405,6 +406,23 @@
           {"requeridos": [["us-gaap:OtherDepreciationAndAmortization"]]}
         ]
       }
+    },
+    "SMR": {
+      "motivo": "Up-C: la clase A cotiza y la clase B no tiene derechos económicos; va pareada con unidades de NuScale Power LLC canjeables 1:1 por clase A. Las acciones suman las dos clases, así que el resultado y el patrimonio van consolidados, con los minoritarios (las unidades): 2025 -664,5 M contra -355,8 M de la clase A; patrimonio 1.113,6 M contra 1.168,8 M. La etiqueta de la clase A va segunda en el mismo componente: en los años de la SPAC (2020 y 2021) el filing propio no trae la consolidada, y sin ella se tomaría la de la empresa operativa de un filing posterior (2020: -88,4 M contra -0,1 M de la SPAC)",
+      "campos": {
+        "res_neto": [{"requeridos": [["us-gaap:ProfitLoss", "us-gaap:NetIncomeLoss"]]}],
+        "patrimonio": [{"requeridos": [["us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+                                         "us-gaap:StockholdersEquity"]]}]
+      }
+    },
+    "LUNR": {
+      "motivo": "Up-C, como SMR: la clase C no tiene derechos económicos y va pareada con unidades de Intuitive Machines LLC canjeables 1:1 por clase A. El resultado y el patrimonio van consolidados: 2025 -106,8 M contra -83,3 M de la clase A. Los minoritarios son redimibles y van fuera del patrimonio (951,5 M en 2025): se suman, y el patrimonio 2025 da 197,1 M contra -755,0 M de la clase A. Las preferentes, también fuera del patrimonio, no se suman. En 2022, el año de la SPAC, quedan los datos de la SPAC, como en SMR",
+      "campos": {
+        "res_neto": [{"requeridos": [["us-gaap:ProfitLoss", "us-gaap:NetIncomeLoss"]]}],
+        "patrimonio": [{"requeridos": [["us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+                                         "us-gaap:StockholdersEquity"]],
+                        "opcionales": [["us-gaap:RedeemableNoncontrollingInterestEquityCarryingAmount"]]}]
+      }
     }
   },
   "revisados": {
@@ -419,6 +437,16 @@
                      "motivo": "la otra ruta cuenta dos veces el convertible: en 2018, 15,9 M y la reclasificación a corriente de un filing posterior (16,4 M); en 2019, LongTermDebtCurrent (16,9 M) ya lo incluye y la suma por instrumento le agrega el convertible corriente (16,4 M)"},
       "salto:deuda": {"ejercicios": ["2025"],
                       "motivo": "convertibles senior de 700 M emitidos el 3 de octubre de 2025 (674,7 M netos de costos); de 2020 a 2024 no tuvo deuda"}
+    },
+    "SMR": {
+      "ruta:patrimonio": {"ejercicios": ["2024"],
+                          "motivo": "perímetro consolidado a propósito: la otra ruta es el patrimonio de la clase A (618,7 M contra 453,1 M con los minoritarios)"}
+    },
+    "LUNR": {
+      "ruta:patrimonio": {"ejercicios": ["2023", "2024", "2025"],
+                          "motivo": "perímetro consolidado a propósito: la otra ruta es el patrimonio de la clase A, que carga el ajuste de los minoritarios redimibles a su valor de rescate (2025: -755,0 M contra 197,1 M)"},
+      "ruta:res_neto": {"ejercicios": ["2023"],
+                        "motivo": "perímetro consolidado a propósito: la pérdida atribuida a los minoritarios (-45,4 M) deja a la clase A en 60,5 M contra 15,0 M del consolidado"}
     },
     "WKHS": {
       "ruta:deuda": {"ejercicios": ["2016", "2017", "2023", "2024"],
