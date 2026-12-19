@@ -1752,8 +1752,17 @@ def Agente_income_Manager(fg: object, parm=None):
             xsti = [xlabel[0], xlabel[-1]]
         elif str(dlabl.get("periodo", "")) == "3":
             xsti = [xlabel[0], xlabel[1], xlabel[-1]]
-        else:
+        elif n <= 7:
             xsti = [xlabel[0], xlabel[1], xlabel[2], xlabel[-1]]
+        else:
+            # 12 y 36 meses: etiquetas a intervalos iguales; el último mes reemplaza a la anterior si quedan juntas
+            paso = math.ceil((n - 1) / 4)
+            xsti = xlabel[::paso].tolist()
+            if xsti[-1] != xlabel[-1]:
+                if xlabel[-1] - xsti[-1] < paso / 2:
+                    xsti[-1] = xlabel[-1]
+                else:
+                    xsti.append(xlabel[-1])
 
         ax.set_xticks(xsti)
         ax.set(xlim=[xlabel[0], xlabel[-1]])
