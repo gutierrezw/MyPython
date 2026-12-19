@@ -641,7 +641,10 @@ class DataHub:
                         # de sus clases puede llegar. El filtro real va por clase, más abajo
                         _cfg = DataHub.gains_config(item.get("vehiculo", "Stock"), "gains_oportunidades")
                         min_gan = _cfg["min_ganancia"]
-                        if item["profit"] < min_gan:
+                        # el piso esta en USD y el profit viene en la divisa del libro: en FCI son pesos.
+                        # Mismo criterio que oportunidad_gain_capital(), que divide por el factor de cambio
+                        factor = float(item.get("factor") or 1)
+                        if (item["profit"] / factor) < min_gan:
                             continue
 
                         ventas = DataHub.maximiza_sell_lotes(
@@ -659,7 +662,7 @@ class DataHub:
 
                             # el piso se valida sobre la CLASE: es la orden que se ejecuta y
                             # la que paga comisión. Sobre el símbolo dejaba pasar clases chicas
-                            if venta["profit"] < min_gan:
+                            if (venta["profit"] / factor) < min_gan:
                                 continue
 
                             datos_tec = json.dumps(item.get("datos_tecnicos", {}))
@@ -783,6 +786,10 @@ class DataHub:
             with DataHub.lockInfo:
                 info_tmp = DataHub.info.copy()
 
+            # id() de las entradas ya emitidas. Dos claves de info pueden compartir la misma entrada porque
+            # ts_yfinance_symbol guarda el simbolo normalizado y el original, y eso daba dos filas del mismo
+            # activo en el CSV. Se compara la entrada y no el nombre, igual que con_lotes en oportunidades_sell
+            vistos = set()
             for keys, value in info_tmp.items():
                 if "account" in value:
                     account = value["account"]
@@ -792,13 +799,21 @@ class DataHub:
 
                 if "sell" in value:
                     if "profit" in value["sell"]:
+                        if id(value) in vistos:
+                            continue
+                        vistos.add(id(value))
+
                         datos_tecnicos = {}
                         if "datos_tecnicos" in value:
                             datos_tecnicos = value["datos_tecnicos"]
 
+                        # la grafia del libro es la que uso get_lotesGainLost, no la clave normalizada
+                        lotes_gain = value["sell"].get("list_gain") or []
+                        symbol = (lotes_gain[0].get("symbol") if lotes_gain else None) or keys
+
                         a_sell.append(
                             {
-                                "symbol": keys,
+                                "symbol": symbol,
                                 "account": value["sell"].get("account", account),
                                 "vehiculo": vehiculo,
                                 "profit": value["sell"]["profit"],
