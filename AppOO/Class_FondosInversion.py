@@ -624,7 +624,7 @@ class ArsFondosInversion(tk.Frame):
 
     # carga en booktrading operaciones de FCI
     def load_positions_FCI(self):
-        def insert_values_in_booktrading(trader):
+        def insert_values_in_booktrading(trader, sin_resolver=0):
             _PRIORIDAD = {"Rescate": 1, "Transferencia": 2, "Inversión": 3}
             try:
                 asc_trader = sorted(
@@ -687,7 +687,13 @@ class ArsFondosInversion(tk.Frame):
 
                     eof_book, values = next(ebook, (None, None))
 
-                delete_file(ruta=self.archivo, display=True)
+                if sin_resolver:
+                    _logger.warning(
+                        f"insert_values_in_booktrading: {sin_resolver} especie(s) sin resolver - "
+                        f"se conserva {self.archivo}"
+                    )
+                else:
+                    delete_file(ruta=self.archivo, display=True)
             except Exception as e:
                 _logger.error(f"[insert_values_in_booktrading()]: {e}")
 
@@ -712,6 +718,7 @@ class ArsFondosInversion(tk.Frame):
                 bbva_ord = sorted(bbva, key=lambda x: (x["Especie"], x["Fecha"]))
 
                 trader = []
+                sin_resolver = 0
                 for rows in bbva_ord:
 
                     if rows["Moneda"] == "$":
@@ -753,9 +760,11 @@ class ArsFondosInversion(tk.Frame):
                             values.update({"symbol": activo[0]["symbol"]})
                             values.update({"tipomov": tipomov})
                             trader.append(values)
+                        else:
+                            sin_resolver += 1
 
                 # insert booktradin
-                insert_values_in_booktrading(trader)
+                insert_values_in_booktrading(trader, sin_resolver=sin_resolver)
             except Exception as e:
                 _logger.error(f"[fci_BBVA()]: {e}")
 
@@ -788,6 +797,7 @@ class ArsFondosInversion(tk.Frame):
                 _logger.warning(f"fci_santander: archivo={self.archivo}, filas_mov={len(santa_ord)}")
 
                 trader = []
+                sin_resolver = 0
                 for rows in santa_ord:
 
                     # acepta solo Cuenta Títulos  inicada en sesison
@@ -843,9 +853,11 @@ class ArsFondosInversion(tk.Frame):
                             values.update({"symbol": activo[0]["symbol"]})
                             values.update({"tipomov": tipomov})
                             trader.append(values)
+                        else:
+                            sin_resolver += 1
 
                 # valida e inserta booktrading
-                insert_values_in_booktrading(trader)
+                insert_values_in_booktrading(trader, sin_resolver=sin_resolver)
             except Exception as e:
                 _logger.error(f"[fci_santander()]: {e}")
 
