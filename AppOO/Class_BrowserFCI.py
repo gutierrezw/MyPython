@@ -214,17 +214,30 @@ class BrowserFCI:
         await page.locator("button.button-login").click()
         await self._wait_nav(page)
 
+    async def _frame_visible(self, page, selector: str):
+        """Locator visible de `selector` en el primer frame que lo tenga — Santander anida la app de fondos."""
+        for _ in range(int(_TIMEOUT / 500)):
+            for frame in page.frames:
+                loc = frame.locator(f"{selector} >> visible=true").first
+                if await loc.count():
+                    return loc
+            await page.wait_for_timeout(500)
+
+        nodos = sum([await f.locator(selector).count() for f in page.frames])
+        raise RuntimeError(f"'{selector}' no visible: frames={len(page.frames)}, nodos={nodos}")
+
     async def _sant_navegar_descarga(self, page):
-        """Dashboard → Superfondos → tab Operaciones → espera botón Descargar."""
-        await page.locator("#plazos-fijos").wait_for(state="visible", timeout=_TIMEOUT)
-        await page.locator("#plazos-fijos").click()
+        """Dashboard → Superfondos → tab Operaciones → devuelve el botón Descargar."""
+        acceso = page.get_by_text("Superfondos", exact=True).first
+        await acceso.wait_for(state="visible", timeout=_TIMEOUT)
+        await acceso.click()
         await self._wait_nav(page)
 
-        await page.locator("#tab-3").wait_for(state="visible", timeout=_TIMEOUT)
-        await page.locator("#tab-3").click()
+        operaciones = await self._frame_visible(page, "text='Operaciones'")
+        await operaciones.click()
         await self._wait_nav(page)
 
-        await page.locator('[data-testid="downloadLink"]').wait_for(state="visible", timeout=_TIMEOUT)
+        return await self._frame_visible(page, self._SANT_SEL_DL)
 
     async def _sant_async(
         self, profile_dir: str, usuario: str, clave: str, desde: date, destino: str, prefijo: str
@@ -242,9 +255,9 @@ class BrowserFCI:
                 page = await ctx.new_page()
                 try:
                     await self._sant_login(page, usuario, clave)
-                    await self._sant_navegar_descarga(page)
+                    descarga = await self._sant_navegar_descarga(page)
                     async with page.expect_download(timeout=_TIMEOUT) as dl_info:
-                        await page.locator('[data-testid="downloadLink"]').click()
+                        await descarga.click()
                     download = await dl_info.value
                 except Exception:
                     # captura con el navegador vivo: fuera del async with la pagina ya esta cerrada
