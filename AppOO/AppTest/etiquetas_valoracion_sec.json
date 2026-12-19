@@ -228,7 +228,9 @@
                                   ["ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"]]}],
         "dividendos": [{"requeridos": [["ext:InterestOnCapitalAndDividendsPaidClassifiedAsFinancingActivities"]]}],
         "gastos_op": [{"motivo": "El resultado operativo consolidado no está etiquetado (solo el de cada participada): sale de bruto − esto, que es neto de otros ingresos operativos y en 2024 da negativo por la venta de activos.",
-                       "requeridos": [["ext:TotalOperatingExpenses"]]}]
+                       "requeridos": [["ext:TotalOperatingExpenses"]]}],
+        "acciones": [{"motivo": "Las emitidas al cierre (ordinarias + preferentes): la carátula y NumberOfSharesOutstanding traen las de la fecha de presentación, después de la ampliación de capital de abril de 2018 y de las bonificaciones de abril de 2021 (×1,115) y 2022 (×1,3), que Yahoo no registra como split. 2021 declara 735,85 M en NumberOfSharesOutstanding, que son solo las ordinarias después de la bonificación de 2022; las emitidas son 1.693,36 M. 2019 queda corta: su 20-F pone al cierre de 2019 las de 2017 (1.258,84 M) y los posteriores declaran 1.458,75 M",
+                       "requeridos": [["ifrs-full:NumberOfSharesIssued"]]}]
       }
     },
     "VALE": {
