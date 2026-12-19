@@ -9,8 +9,10 @@ Por cada acción de la cartera de Stock:
   5. flujo de inversión que el capex no explica → bandera "hueco": hay que mapear las etiquetas propias de la
      empresa. El hueco nunca se rellena con un supuesto
   6. ratios al cierre de cada ejercicio (fin), con el precio y el tipo de cambio de ese día, como los publica
-     TradingView. La capitalización de ese día es la de hoy (market) escalada por el precio y por las acciones de
-     cada anual: así no depende de la relación ADR/acción, que Yahoo no informa
+     TradingView. La capitalización de ese día es el precio de Yahoo por las acciones de la SEC del período, llevadas
+     a los títulos que cotizan con el cociente de hoy: capitalización / precio de una sola consulta a Yahoo, sobre las
+     acciones de la SEC más recientes. Así no depende de la relación ADR/acción, que Yahoo no informa. El precio de
+     Yahoo viene ajustado por los splits; el ajuste se deshace salvo en un cambio de la relación ADR/acción
 
 Un campo sin dato queda vacío y el ratio que lo usa no se calcula. Capex: en US-GAAP solo PP&E (las licencias de
 espectro de un telco no entran, como en Yahoo); en IFRS PP&E + intangibles, donde viven el software y la
@@ -95,6 +97,12 @@ SALDOS = {"caja", "deuda", "patrimonio", "activos", "acciones"}
 DIAS_CACHE = 7
 PAUSA_SEC = 0.11
 TOL_FIN = 7
+DIAS_EJERCICIO = (330, 400)
+# Un split de Yahoo en quien presenta 20-F o 40-F puede ser un cambio de la relación ADR/acción, que no mueve las
+# acciones de la SEC. TOL_SPLIT es la distancia, en logaritmo, entre el split de Yahoo y el que declara la empresa
+EXTRANJEROS = ("20-F", "40-F")
+SPLIT_DECLARADO = "us-gaap:StockholdersEquityNoteStockSplitConversionRatio1"
+TOL_SPLIT = 0.05
 UMBRAL_HUECO = 0.5
 ORDEN_ORIGEN = ("api", "api-post", "xbrl")
 CORE = ("res_neto", "flujo_operativo", "capex", "patrimonio", "acciones")
@@ -168,6 +176,7 @@ def _cargar_etiquetas():
 # opcionales[, bandera]), cada componente una tupla de etiquetas. PROPIOS: symbol → {campo: alternativas}, delante de
 # CAMPOS. REVISADOS: (symbol, marca) → (ejercicios, motivo)
 CAMPOS, PROPIOS, REVISADOS = _cargar_etiquetas()
+TAGS_PROMEDIO = tuple(tag for alt in CAMPOS["acciones_prom"] for componente in alt[0] for tag in componente)
 
 # Estado de resultados de TradingView, en su orden: (etiqueta, campo declarado, cálculo). El cálculo vale cuando el
 # campo no está: un campo de la fila ya calculado, o un par (a, b) que es a − b. Lo calculado se marca con "*".
@@ -299,11 +308,14 @@ def _filas_symbol(symbol, cik, anios, refrescar):
 
 
 def _valuar(filas, cartera):
-    """Capitalización y ratios de cada ejercicio al cierre (fin); agrega la fila "hoy" de cada símbolo, que sale de la
+    """Capitalización y ratios de cada período al cierre (fin); agrega la fila "hoy" de cada símbolo, que sale de la
     primera: los 12 meses si los hay, si no el último anual.
 
-    El split se mide entre las fechas de presentación: el precio de Yahoo ya viene en la base de acciones de hoy, y lo
-    que hay que llevar a esa base son las acciones del anual, que son las de la carátula del día en que se presentó."""
+    La capitalización es el precio de Yahoo por las acciones de la SEC de la fila, por un factor: los títulos que
+    cotizan hoy (capitalización / precio de una sola consulta a Yahoo) sobre las acciones de la fila de referencia, la
+    presentada más tarde. El factor es la relación ADR/acción; en quien presenta 10-K da 1. El precio de Yahoo ya viene
+    en la base de acciones de hoy, y las acciones de cada fila son las de la carátula del día en que se presentó: se
+    deshacen los splits entre ese día y el de la referencia (_ajuste_split)."""
     if not filas:
         return
     symbols = sorted({f["symbol"] for f in filas})
@@ -320,24 +332,25 @@ def _valuar(filas, cartera):
         mrow = cartera[symbol]
         cierre = _serie(precios, "Close", symbol)
         splits = _serie(precios, "Stock Splits", symbol)
-        mcap_hoy, p_hoy = _num(mrow["marketCap"]), _num(mrow["lastPrice"])
-        ultima = next((f for f in propias if f["acciones"] and _es_anual(f)), None)
-        factor_adr = None
-        if mcap_hoy and p_hoy and ultima:
-            factor_adr = mcap_hoy / (p_hoy * ultima["acciones"])
+        splits = splits[splits > 0]
+        aplica = _splits_aplicables(splits, propias)
+        mcap_hoy, p_hoy, bandera = _capitalizacion_hoy(symbol, mrow)
+        ref = max((f for f in propias if f["acciones"]), key=lambda f: f["presentado"], default=None)
+        factor = mcap_hoy / (p_hoy * ref["acciones"]) if mcap_hoy and p_hoy and ref else None
         for fila in propias:
             fila["precio"] = _al_dia(cierre, fila["fin"])
             fila["fx"] = _fx(fx_df, fila["moneda"], mrow["currency"], fila["fin"])
             fila["fx_prom"] = _fx_promedio(fx_df, fila["moneda"], mrow["currency"], fila["fin"])
             fila["mcap"] = None
-            if fila["precio"] and fila["acciones"] and factor_adr:
-                k, k_precio = _ajuste_split(splits, fila["presentado"], ultima["presentado"], fila["acciones"],
-                                            ultima["acciones"])
-                fila["mcap"] = fila["precio"] * k * fila["acciones"] * factor_adr
+            if fila["precio"] and fila["acciones"] and factor:
+                k, sin_aplicar = _ajuste_split(splits, aplica, fila["presentado"], ref["presentado"],
+                                               fila["acciones"], ref["acciones"])
+                fila["mcap"] = fila["precio"] * k * fila["acciones"] * factor
                 if k != 1.0:
                     fila["banderas"] += f" split×{k:.3g}"
-                elif k_precio != 1.0:
-                    fila["banderas"] += f" split×{k_precio:.3g} sin aplicar"
+                if sin_aplicar != 1.0:
+                    fila["banderas"] += f" split×{sin_aplicar:.3g} sin aplicar"
+                fila["banderas"] += bandera
             fila.update(_ratios(fila, fila["mcap"], fila["fx"]))
         if propias and mcap_hoy:
             actual = dict(propias[0], presentado="hoy", precio=p_hoy, mcap=mcap_hoy,
@@ -794,7 +807,7 @@ def _hecho(idx, tag, anual, original):
 def _mismo_periodo(h, periodo):
     """El hecho termina en el fin del período y es un saldo o dura lo que el período: un ejercicio, o lo acumulado del
     ejercicio en un 10-Q (dias)."""
-    desde, hasta = periodo.get("dias", (330, 400))
+    desde, hasta = periodo.get("dias", DIAS_EJERCICIO)
     try:
         fin_h = date.fromisoformat(h["end"])
         if abs((fin_h - periodo["fin"]).days) > TOL_FIN:
@@ -953,20 +966,107 @@ def _fx_promedio(fx_df, desde, hacia, fin):
     return float(serie[(serie.index > inicio) & (serie.index <= fin)].mean())
 
 
-def _ajuste_split(splits, desde, hasta, acciones, acciones_ult):
-    """(factor aplicado, factor del precio) para las acciones del anual. Un split de las acciones ordinarias mueve el
-    conteo entre anuales y se aplica; un cambio de la relación ADR/acción, o un spin-off que yfinance registra como
-    split, también llega como split del precio, pero las acciones de la SEC no cambian, y no se aplica. Los 12 meses se
-    presentan después del anual de referencia: el split entre los dos se deshace."""
-    antes, despues = sorted((pd.Timestamp(desde), pd.Timestamp(hasta)))
-    tramo = splits[(splits.index > antes) & (splits.index <= despues)]
-    k = float(tramo[tramo > 0].prod()) if len(tramo) else 1.0
-    if desde > hasta:
-        k = 1 / k
-    if k == 1.0:
-        return 1.0, 1.0
-    salto = acciones_ult / acciones
-    return (k if abs(math.log(salto / k)) < abs(math.log(salto)) else 1.0), k
+def _capitalizacion_hoy(symbol, mrow):
+    """(capitalización, precio, bandera) de hoy, de una sola consulta a Yahoo: el cociente son los títulos que cotizan.
+    Si Yahoo no contesta, los de market con la bandera "mcap_market": se escriben en momentos distintos, y el cociente
+    llegó a errar en un 30% (CHPT, 2026-12-19)."""
+    try:
+        info = yf.Ticker(symbol).info or {}
+    except Exception:
+        info = {}
+    mcap, precio = _num(info.get("marketCap")), _num(info.get("regularMarketPrice"))
+    if mcap and precio:
+        return mcap, precio, ""
+    return _num(mrow["marketCap"]), _num(mrow["lastPrice"]), " mcap_market"
+
+
+def _splits_aplicables(splits, propias):
+    """{día: True, False o None} de cada split de Yahoo del símbolo: si se deshace sobre las acciones de la SEC.
+
+    Yahoo ajusta el precio por todo lo que registra como split, también un spin-off (T 2022, FMC 2019). En quien
+    presenta 10-K los títulos que cotizan son las acciones de la SEC, y todo split se deshace. En quien presenta 20-F o
+    40-F puede ser un cambio de la relación ADR/acción (NNDM 2019), que no mueve las acciones de la SEC y no se deshace:
+    se deshace si la empresa declara el split, o si el promedio ponderado de un mismo ejercicio cambia entre el anual
+    de antes y el de después como el producto de los splits del medio; si se queda quieto, no. Sin ninguna de las dos
+    pruebas queda None, y lo decide _ajuste_split."""
+    anuales = sorted((f for f in propias if _es_anual(f)), key=lambda f: f["presentado"])
+    aplica, idx = {}, None
+    for dia, k in splits.items():
+        antes = [f for f in anuales if pd.Timestamp(f["presentado"]) < dia]
+        cerca = antes[-1] if antes else next(iter(anuales), None)
+        if cerca is None:
+            aplica[dia] = None
+        elif cerca["form"] not in EXTRANJEROS:
+            aplica[dia] = True
+        else:
+            if idx is None:
+                cik = cerca["cik"]
+                idx = _indice(_sec_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json",
+                                        f"facts_{cik}.json", False))[0]
+            aplica[dia] = _split_declarado(idx, dia, float(k)) or _split_en_promedios(idx, splits, dia)
+    return aplica
+
+
+def _split_declarado(idx, dia, k):
+    """True si la empresa declara un split de razón k, o 1/k, a TOL_FIN días del de Yahoo; None si no lo declara."""
+    for unidad, h in idx.get(SPLIT_DECLARADO, ()):
+        try:
+            cerca = abs((pd.Timestamp(h["end"]) - dia).days) <= TOL_FIN
+            razon = float(h["val"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if unidad == "pure" and cerca and razon > 0 and min(abs(math.log(k * razon)),
+                                                            abs(math.log(k / razon))) < TOL_SPLIT:
+            return True
+    return None
+
+
+def _split_en_promedios(idx, splits, dia):
+    """True si el promedio ponderado de acciones de un mismo ejercicio, en el último anual presentado antes del split y
+    en el primero desde el split, cambia más como el producto de los splits entre los dos que como 1; si no, False.
+    None si falta alguno de los dos anuales o no comparten ejercicio."""
+    por_filing = {}
+    for tag in TAGS_PROMEDIO:
+        for unidad, h in idx.get(tag, ()):
+            if unidad != "shares" or not h.get("start") or not h["form"].startswith(ANUALES) or not h["val"]:
+                continue
+            dias = (date.fromisoformat(h["end"]) - date.fromisoformat(h["start"])).days
+            if DIAS_EJERCICIO[0] <= dias <= DIAS_EJERCICIO[1]:
+                por_filing.setdefault(h["filed"], {}).setdefault((h["start"], h["end"]), float(h["val"]))
+    antes = [f for f in por_filing if pd.Timestamp(f) < dia]
+    despues = [f for f in por_filing if pd.Timestamp(f) >= dia]
+    if not antes or not despues:
+        return None
+    a, b = max(antes), min(despues)
+    comunes = set(por_filing[a]) & set(por_filing[b])
+    if not comunes:
+        return None
+    ejercicio = max(comunes)
+    cociente = por_filing[b][ejercicio] / por_filing[a][ejercicio]
+    k = float(splits[(splits.index > pd.Timestamp(a)) & (splits.index <= pd.Timestamp(b))].prod())
+    return abs(math.log(cociente / k)) < abs(math.log(cociente)) if cociente > 0 else None
+
+
+def _ajuste_split(splits, aplica, desde, hasta, acciones, acciones_ref):
+    """(factor aplicado, factor sin aplicar) de los splits entre `desde`, el día en que se presentó la fila, y `hasta`,
+    el de la referencia. Los que _splits_aplicables no decide se aplican si el salto de las acciones entre las dos
+    filas se parece más a su producto que a 1."""
+    tramo = splits[(splits.index > pd.Timestamp(desde)) & (splits.index <= pd.Timestamp(hasta))]
+    k, sin_aplicar, dudosos = 1.0, 1.0, 1.0
+    for dia, valor in tramo.items():
+        if aplica.get(dia):
+            k *= float(valor)
+        elif aplica.get(dia) is False:
+            sin_aplicar *= float(valor)
+        else:
+            dudosos *= float(valor)
+    if dudosos != 1.0:
+        salto = acciones_ref / (acciones * k)
+        if abs(math.log(salto / dudosos)) < abs(math.log(salto)):
+            k *= dudosos
+        else:
+            sin_aplicar *= dudosos
+    return k, sin_aplicar
 
 
 def _ratios(fila, mcap, fx):
