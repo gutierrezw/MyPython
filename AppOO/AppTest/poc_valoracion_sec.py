@@ -108,6 +108,9 @@ DIAS_EJERCICIO = (330, 400)
 EXTRANJEROS = ("20-F", "40-F")
 SPLIT_DECLARADO = "us-gaap:StockholdersEquityNoteStockSplitConversionRatio1"
 TOL_SPLIT = 0.05
+# Acciones por ADS que declara la empresa. Cambia sin split de Yahoo si se subdividen las acciones y el ADS queda
+# igual (BABA 2019: de 1 a 8)
+RELACION_ADR = "dei:EntityListingDepositoryReceiptRatio"
 UMBRAL_HUECO = 0.5
 ORDEN_ORIGEN = ("api", "api-post", "xbrl")
 CORE = ("res_neto", "flujo_operativo", "capex", "patrimonio", "acciones")
@@ -315,6 +318,8 @@ def _filas_symbol(symbol, cik, anios, refrescar):
     if periodos:
         agregar_xbrl(periodos[:1])
         filas.insert(0, _doce_meses(filas[0], *(_fila(symbol, cik, p, idx, propios) for p in periodos)))
+    for fila in filas:
+        fila["adr"] = _relacion_adr(idx, fila["fin"])
     return filas
 
 
@@ -327,7 +332,9 @@ def _valuar(filas, cartera):
     acciones de la fila de referencia, la presentada más tarde: la relación ADR/acción. Quien presenta 10-K no tiene
     ADR y el factor es 1: el de Yahoo cuenta solo la clase que cotiza y puede venir con acciones viejas. El precio de
     Yahoo ya viene en la base de acciones de hoy, y las acciones de cada fila son las de la carátula del día en que se
-    presentó: se deshacen los splits entre ese día y el de la referencia, o hasta hoy sin factor (_ajuste_split)."""
+    presentó: se deshacen los splits entre ese día y el de la referencia, o hasta hoy sin factor (_ajuste_split). Si la
+    empresa declara las acciones por ADS y entre la fila y la referencia cambiaron sin que Yahoo registrara un split,
+    el precio no lo trae y la fila va además por ese cambio (BABA 2019)."""
     if not filas:
         return
     symbols = sorted({f["symbol"] for f in filas})
@@ -348,13 +355,14 @@ def _valuar(filas, cartera):
         aplica = _splits_aplicables(splits, propias)
         ref = max((f for f in propias if f["acciones"]), key=lambda f: f["presentado"], default=None)
         if ref and ref["form"] not in EXTRANJEROS:
-            p_hoy, bandera, factor, hasta = _al_dia(cierre, None), "", 1.0, date.today().isoformat()
+            p_hoy, bandera, factor, hasta, adr_ref = _al_dia(cierre, None), "", 1.0, date.today().isoformat(), None
             k_hoy = _ajuste_split(splits, aplica, ref["presentado"], hasta, ref["acciones"], ref["acciones"])[0]
             mcap_hoy = p_hoy * k_hoy * ref["acciones"] if p_hoy else None
         else:
             mcap_hoy, p_hoy, bandera = _capitalizacion_hoy(symbol, mrow)
             factor = mcap_hoy / (p_hoy * ref["acciones"]) if mcap_hoy and p_hoy and ref else None
             hasta = ref["presentado"] if ref else None
+            adr_ref = ref["adr"] if ref else None
         for fila in propias:
             fila["precio"] = _al_dia(cierre, fila["fin"])
             fila["fx"] = _fx(fx_df, fila["moneda"], mrow["currency"], fila["fin"])
@@ -363,11 +371,14 @@ def _valuar(filas, cartera):
             if fila["precio"] and fila["acciones"] and factor:
                 k, sin_aplicar = _ajuste_split(splits, aplica, fila["presentado"], hasta, fila["acciones"],
                                                ref["acciones"])
-                fila["mcap"] = fila["precio"] * k * fila["acciones"] * factor
+                adr = adr_ref / fila["adr"] if adr_ref and fila["adr"] and sin_aplicar == 1.0 else 1.0
+                fila["mcap"] = fila["precio"] * k * fila["acciones"] * factor * adr
                 if k != 1.0:
                     fila["banderas"] += f" split×{k:.3g}"
                 if sin_aplicar != 1.0:
                     fila["banderas"] += f" split×{sin_aplicar:.3g} sin aplicar"
+                if adr != 1.0:
+                    fila["banderas"] += f" adr×{adr:.3g}"
                 fila["banderas"] += bandera
             fila.update(_ratios(fila, fila["mcap"], fila["fx"]))
         if propias and mcap_hoy:
@@ -1057,6 +1068,17 @@ def _split_declarado(idx, dia, k):
                                                             abs(math.log(k / razon))) < TOL_SPLIT:
             return True
     return None
+
+
+def _relacion_adr(idx, fin):
+    """Acciones por ADS que la empresa declara vigentes al cierre `fin`: la del último hecho hasta ese día, o la del
+    primero si todos son posteriores. None si no la declara."""
+    hechos = sorted((h["end"], h.get("filed", ""), float(h["val"])) for unidad, h in idx.get(RELACION_ADR, ())
+                    if unidad == "pure" and h.get("end") and h.get("val"))
+    if not hechos:
+        return None
+    previos = [h for h in hechos if h[0] <= fin]
+    return (previos[-1] if previos else hechos[0])[2]
 
 
 def _split_en_promedios(idx, splits, dia):

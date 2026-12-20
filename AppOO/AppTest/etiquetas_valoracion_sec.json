@@ -282,7 +282,9 @@
                           ["ext:PaymentsToAcquireLandUseRightsAndConstructionInProgress"]]},
           {"motivo": "Desde el 20-F 2021 las dos en una sola línea propia: 41.450 en 2021, 126.063 en 2026",
            "requeridos": [["ext:PaymentsToAcquireLandUseRightsPropertyAndEquipment"]]}
-        ]
+        ],
+        "acciones": [{"motivo": "Las del balance: la carátula del 20-F 2026 declara 1.858,04 M, la décima parte de las 18.580,37 M del balance, y es la fila de referencia del factor ADR: toda la historia salía 10 veces alta (P/E 2025 182,7). En 2017–2025 el balance coincide con la carátula",
+                      "requeridos": [["us-gaap:CommonStockSharesOutstanding"]]}]
       }
     },
     "BTG": {
@@ -424,6 +426,24 @@
         "patrimonio": [{"requeridos": [["us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
                                          "us-gaap:StockholdersEquity"]],
                         "opcionales": [["us-gaap:RedeemableNoncontrollingInterestEquityCarryingAmount"]]}]
+      }
+    },
+    "UL": {
+      "motivo": "Las acciones en circulación al cierre, de las comparativas de los 6-K semestrales. La carátula de 2018 y 2019 es la de una sola de las dos sociedades, antes de la unificación de 2020 (1.187,19 M contra 2.614,2 M en 2018), y la de 2020–2022 son las emitidas con las propias en cartera (2.629,24 M contra 2.529,0 M en 2022). 2021 y 2025 no la traen y van con la carátula",
+      "campos": {
+        "acciones": [{"requeridos": [["ifrs-full:NumberOfSharesOutstanding"]]}]
+      }
+    },
+    "CRNT": {
+      "motivo": "Las del balance: la carátula del 20-F 2025 repite la de 2024 (88,39 M) y el balance da 90,63 M. Es la fila de referencia del factor ADR. En 2016–2024 el balance coincide con la carátula",
+      "campos": {
+        "acciones": [{"requeridos": [["us-gaap:CommonStockSharesOutstanding"]]}]
+      }
+    },
+    "RIO": {
+      "motivo": "Sociedad dual: el promedio ponderado, que suma Rio Tinto plc y Rio Tinto Ltd en todos los años. Desde 2018 la carátula cuenta solo plc (1.255,8 M en 2020) y Ltd va con dimensión de entidad (371,2 M), que no se lee; 2016 y 2017 no tienen XBRL y su dato de la API suma las dos (1.808,6 M). El factor ADR compensaba desde 2018 y 2016–2017 salían un 30% altas. El promedio se aleja del cierre hasta un 3,6% (2018, por la recompra)",
+      "campos": {
+        "acciones": [{"requeridos": [["ifrs-full:WeightedAverageShares"]]}]
       }
     }
   },

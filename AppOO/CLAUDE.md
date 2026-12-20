@@ -398,9 +398,11 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   los publica TradingView. `mcap` es el cierre de Yahoo, con sus splits deshechos salvo un cambio de la relación
   ADR/acción de quien presenta 20-F o 40-F, por las acciones de la SEC. Solo en 20-F o 40-F va además por el factor
   ADR de hoy (capitalización / precio de una sola consulta a Yahoo, sobre las acciones de la fila más reciente): en
-  10-K, Yahoo cuenta solo la clase que cotiza. `acciones` es la carátula; si solo trae cada clase, la suma de las
-  clases (SMR, LUNR). `presentado` es desde cuándo la foto semanal puede usar ese período. Una reexpresión pisa la
-  fila: lo que se vio queda en la foto semanal.
+  10-K, Yahoo cuenta solo la clase que cotiza. Si la empresa declara las acciones por ADS
+  (`dei:EntityListingDepositoryReceiptRatio`) y cambiaron sin un split de Yahoo, el precio no lo trae y la fila va
+  también por ese cambio hasta la de referencia, con `adr×` en `banderas` (BABA 2019, de 1 a 8). `acciones` es la
+  carátula; si solo trae cada clase, la suma de las clases (SMR, LUNR). `presentado` es desde cuándo la foto semanal
+  puede usar ese período. Una reexpresión pisa la fila: lo que se vio queda en la foto semanal.
 - **`sic` vacío es un dato:** sin código y con `form` 10-K es una BDC; NULL es "no leído". `nii` se llena solo en una
   BDC, porque los aseguradores usan la misma etiqueta para su resultado de inversiones.
 - **Hoy la escribe solo `AppTest/poc_valoracion_sec.py --guardar`**, con la cartera de Stock. `faltan` lista lo que
