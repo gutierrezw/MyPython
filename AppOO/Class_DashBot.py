@@ -1560,7 +1560,9 @@ class ClassAgenteIA:
                                     "lmt_price": round(float(lmt_price), 4),
                                     "nivel_roi": round(float(roi_ref), 4)
                                 },
-                                order_trader_id=None
+                                order_trader_id=self.RepositorioOportunidades.get_order_trader_id(
+                                    account, str(order_id)
+                                )
                             )
                         except Exception as _e2:
                             _gc_logger.debug(f"[SYMBOL_HISTORY] {symbol}: error registrando ENVIADA → {_e2}")
