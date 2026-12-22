@@ -3562,6 +3562,9 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
 
         La firma toma unicamente los ok, nunca el dato: el dato trae ROI y precio vivos, se mueve con
         cada tick y haria que el candado no frene nada.
+
+        La oportunidad nace en capa 4, asi que un descarte en capa 3 no tiene fila que actualizar y
+        deja su rastro en symbol_decision_history. El candado de firma ya evita una fila por tick.
         """
         hash_id = hash_id or row.get("hash_id")
         capas = row.get("capas")
@@ -3571,7 +3574,23 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
         if self._capas_ultimo.get(hash_id) == firma:
             return
         self._capas_ultimo[hash_id] = firma
-        self.RepositorioOportunidades.actualizar_capas(hash_id, capas)
+        capa3 = capas.get("3_evaluar_oportunidades_sell_con_IA") or {}
+        # False es "no hay fila que actualizar"; None es fallo de BD y ahi no se inventa ningun rastro
+        if self.RepositorioOportunidades.actualizar_capas(hash_id, capas) is False and capa3.get("ok") is False:
+            self.RepositorioOportunidades.insert_symbol_decision_history(
+                symbol=row.get("Symbol"),
+                agente="Oportunidades",
+                tag="DESCARTADO",
+                mensaje=f"Capa 3: {capa3.get('dato') or 'sin dato'}",
+                json_contexto={
+                    "hash_id": hash_id,
+                    "roi": round(float(row.get("%Roi") or 0), 4),
+                    "ganancia": round(float(row.get("Profit") or 0), 2),
+                    "confianza": round(float(row.get("confianza") or 0), 4),
+                },
+                dedup_key="capa3|confianza",
+                account=row.get("account") or self.account,
+            )
 
     async def opportunity_handler_message_sell(self, hash_id, row, origen="system"):
         try:
@@ -3726,7 +3745,7 @@ class Chatbot(tk.Toplevel, ClassAgenteIA, Telegram):
             aprobadas = filtrar_por_confianza(df_merged, umbral_min=umbral_venta)
 
             # Capas 1 a 3: se anotan para toda fila del CSV, pase o no el umbral.
-            # Las descartadas solo dejan rastro si ya tienen oportunidad en BD.
+            # La descartada sin oportunidad en BD deja su rastro en symbol_decision_history.
             hash_aprobados = set(aprobadas["hash_id"]) if "hash_id" in aprobadas.columns else set()
             for _, row in df_merged.iterrows():
                 if row.get("hash_id") in hash_aprobados:
