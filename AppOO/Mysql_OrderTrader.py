@@ -537,14 +537,15 @@ class OrderTrader(BDsystem):  # ------------------------------------------------
                         conn = self._conectar(tabla="select.order_trader")
                         cursor = conn.cursor()
                         cursor.execute(
-                            "SELECT symbol, intent FROM order_trader WHERE clientOrderId = %s AND account = %s",
+                            "SELECT id, symbol, intent FROM order_trader "
+                            "WHERE clientOrderId = %s AND account = %s ORDER BY id",
                             (coid, account)
                         )
                         row = cursor.fetchone()
                         cursor.close()
                         conn.close()
                         if row:
-                            symbol, intent = row[0], row[1]
+                            id_orden, symbol, intent = row[0], row[1], row[2]
                             # Solo registrar órdenes de agentes (PRESERV o GAINS)
                             # Órdenes manuales (intent=NULL) se ignoran — symbol_decision_history es audit de agentes
                             if intent == "PRESERV":
@@ -561,7 +562,7 @@ class OrderTrader(BDsystem):  # ------------------------------------------------
                                 tag="FILLED",
                                 mensaje=f"Orden {coid} completada",
                                 json_contexto={"order_id": int(coid) if coid.isdigit() else coid},
-                                order_trader_id=None
+                                order_trader_id=id_orden
                             )
                             self.append_order_audit_log(
                                 order_id=coid,
@@ -644,7 +645,7 @@ class OrderTrader(BDsystem):  # ------------------------------------------------
                                 tag="FILLED",
                                 mensaje=f"Orden {coid} completada en Binance",
                                 json_contexto={"order_id": int(coid) if coid.isdigit() else coid},
-                                order_trader_id=None
+                                order_trader_id=r.get("id")
                             )
                             self.append_order_audit_log(
                                 order_id=coid,
