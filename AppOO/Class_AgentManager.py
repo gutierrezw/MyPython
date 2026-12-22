@@ -1134,7 +1134,9 @@ class AgentManager:
                                         "roi_minimo": round(float(roi_minimo), 4),
                                         "order_id_cancelada": int(_order_exit) if _order_exit else None
                                     },
-                                    order_trader_id=None
+                                    order_trader_id=self.RepositorioOportunidades.get_order_trader_id(
+                                        account, str(_order_exit)
+                                    )
                                 )
                             except Exception as _e2:
                                 self._preservation_logger.debug(f"[SYMBOL_HISTORY] {symbol}: error registrando EXIT → {_e2}")
@@ -1426,7 +1428,9 @@ class AgentManager:
                                             "qty": int(qty),
                                             "stop_anterior": round(float(stop_anterior), 4) if order_id_prev else None
                                         },
-                                        order_trader_id=None
+                                        order_trader_id=self.RepositorioOportunidades.get_order_trader_id(
+                                            account, str(order_id)
+                                        )
                                     )
                                 except Exception as _e:
                                     self._preservation_logger.debug(f"[SYMBOL_HISTORY] {symbol}: error registrando ENVIADA → {_e}")
