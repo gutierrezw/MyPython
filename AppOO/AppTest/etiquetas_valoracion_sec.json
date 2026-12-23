@@ -452,11 +452,12 @@
       }
     },
     "NNDM": {
-      "motivo": "La deuda son préstamos bancarios y otros préstamos, las líneas del balance del 10-K 2025 (0,16 + 0,16 + 2,97 M) y del 10-Q de septiembre de 2026 (0,15 + 14,70 + 0,04 + 3,42 M). Los dos bancarios van como requeridos para que el 0,16 de corto y de largo plazo de 2025 no se tome como el mismo saldo. 2023 y 2024 salen de las mismas etiquetas, que traen los filings posteriores (0,63 y 0,42 M). LiabilityInRespectOfConvertibleNotesAndWarrants no es deuda: según la nota del 20-F es el pasivo por warrants a valor razonable (3,35 M en 2021, 0,07 M en 2022); los convertibles se convirtieron el 2020-02-04",
+      "motivo": "La deuda son préstamos bancarios y otros préstamos, las líneas del balance del 10-K 2025 (0,16 + 0,16 + 2,97 M) y del 10-Q de septiembre de 2026 (0,15 + 14,70 + 0,04 + 3,42 M). Los dos bancarios van como requeridos para que el 0,16 de corto y de largo plazo de 2025 no se tome como el mismo saldo. 2023 y 2024 salen de las mismas etiquetas, que traen los filings posteriores (0,63 y 0,42 M). LiabilityInRespectOfConvertibleNotesAndWarrants no es deuda: según la nota del 20-F es el pasivo por warrants a valor razonable (3,35 M en 2021, 0,07 M en 2022); los convertibles se convirtieron el 2020-02-04. El resultado de la controlante (ProfitLossAttributableToOwnersOfParent) está mal etiquetado en los 20-F de 2021 a 2023: 0,05, 0,87 y 1,11 M contra un resultado de −200,8, −228,3 y −55,7 (los filings de 2025 reexpresan 2022 y 2023 a −227,4 y −54,5). Va con el resultado total (ifrs-full:ProfitLoss): los minoritarios son un 1%. 2025 en adelante presenta 10-K y toma la etiqueta común",
       "campos": {
         "deuda": [{"requeridos": [["us-gaap:LoansPayableToBankCurrent"],
                                   ["us-gaap:LoansPayableToBank", "us-gaap:LongTermLoansFromBank"]],
-                   "opcionales": [["us-gaap:OtherLoansPayableCurrent"], ["us-gaap:OtherLoansPayableLongTerm"]]}]
+                   "opcionales": [["us-gaap:OtherLoansPayableCurrent"], ["us-gaap:OtherLoansPayableLongTerm"]]}],
+        "res_neto": [{"requeridos": [["ifrs-full:ProfitLoss"]]}]
       },
       "no_es_deuda": ["ext:LiabilityInRespectOfConvertibleNotesAndWarrants"]
     },
