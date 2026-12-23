@@ -3,6 +3,7 @@
     "Etiquetas de la SEC que lee AppTest/poc_valoracion_sec.py para cada campo. Un caso nuevo se arregla aquí, sin tocar el programa; git fecha cada cambio, que cambia también los valores de los ejercicios pasados.",
     "comunes: por campo, las alternativas en orden de preferencia. Vale la primera completa; las demás sirven a la auditoría (marca ruta).",
     "propios: por símbolo, las etiquetas de la empresa que la API no trae: se leen del XBRL de cada anual y del 10-Q de los 12 meses. Van antes que las comunes, así que si están en el ejercicio, mandan. Completan también los 12 meses cuando el 10-Q declara el dato con otra etiqueta que el 10-K (AMT, UUUU, XIFR): la del anual va primero. Se agregan cuando el detector marca hueco o la auditoría marca ruta, salto o nosuma y se identifica la etiqueta. También cambian el orden de las comunes para una empresa (ABEV, AMT, ENB).",
+    "propios.no_es_deuda: etiquetas de la empresa con nombre de deuda que no son deuda (NNDM, pasivo por warrants). No cuentan como saldo de deuda: sin otro saldo, la deuda queda en 0 con sin_deuda en vez de vacía con deuda_sin_leer.",
     "revisados: por símbolo y marca de la auditoría, los ejercicios revisados con el dato correcto: no se vuelven a marcar.",
     "Alternativa: requeridos, opcionales, bandera y motivo, todos optativos. Cada componente es una lista de etiquetas y vale la primera que tenga dato. La alternativa vale si están todos sus requeridos, y los opcionales suman si están; sin requeridos, vale con cualquiera de sus opcionales. La bandera marca la fila que tomó esa alternativa.",
     "\"@nombre\" entre los componentes son los componentes de listas.nombre; entre las alternativas, las alternativas de grupos.nombre.",
@@ -445,6 +446,15 @@
       "campos": {
         "acciones": [{"requeridos": [["ifrs-full:WeightedAverageShares"]]}]
       }
+    },
+    "NNDM": {
+      "motivo": "La deuda son préstamos bancarios y otros préstamos, las líneas del balance del 10-K 2025 (0,16 + 0,16 + 2,97 M) y del 10-Q de septiembre de 2026 (0,15 + 14,70 + 0,04 + 3,42 M). Los dos bancarios van como requeridos para que el 0,16 de corto y de largo plazo de 2025 no se tome como el mismo saldo. 2023 y 2024 salen de las mismas etiquetas, que traen los filings posteriores (0,63 y 0,42 M). LiabilityInRespectOfConvertibleNotesAndWarrants no es deuda: según la nota del 20-F es el pasivo por warrants a valor razonable (3,35 M en 2021, 0,07 M en 2022); los convertibles se convirtieron el 2020-02-04",
+      "campos": {
+        "deuda": [{"requeridos": [["us-gaap:LoansPayableToBankCurrent"],
+                                  ["us-gaap:LoansPayableToBank", "us-gaap:LongTermLoansFromBank"]],
+                   "opcionales": [["us-gaap:OtherLoansPayableCurrent"], ["us-gaap:OtherLoansPayableLongTerm"]]}]
+      },
+      "no_es_deuda": ["ext:LiabilityInRespectOfConvertibleNotesAndWarrants"]
     }
   },
   "revisados": {

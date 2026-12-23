@@ -415,7 +415,8 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   cada una: un caso nuevo no toca el programa.
 - **`deuda` 0 es medido: no tiene deuda** (`sin_deuda`). NULL con `deuda_sin_leer` es que declara un saldo de deuda
   que el mapeo no leyó; NULL sin bandera, que no se leyó el balance. `deuda_suma` es deuda sumada por instrumento,
-  porque no declara un total, y puede quedar corta.
+  porque no declara un total, y puede quedar corta. Un saldo propio con nombre de deuda que no lo es (el pasivo por
+  warrants de NNDM) va en `no_es_deuda` de sus `propios` y deja de impedir el 0.
 - **`payout` es en caja:** dividendos pagados / resultado neto del ejercicio. Contra TradingView se compara con su
   payout de 12 meses, que también es en caja. El anual de TradingView es dividendo por acción / BPA y no coincide
   cuando un pago se corre de año (ABEV 2024: 28% contra 60%).

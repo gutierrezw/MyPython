@@ -25,8 +25,9 @@ entra solo si la empresa lo declara junto con la deuda. Quien no declara un tota
 (bandera "deuda_suma"): le falta la deuda que la empresa informa solo con dimensiones, por contraparte o por
 instrumento. Con el balance leído y ningún saldo con nombre de deuda, ni en companyfacts ni en el XBRL del anual con
 sus dimensiones, la deuda es 0 con la bandera "sin_deuda". Si hay alguno y el mapeo no lo lee, o lo lee en 0, queda
-NULL con "deuda_sin_leer"; NULL sin bandera es que no se leyó el balance. El NII se lee solo en una BDC (sic vacío en
-submissions y 10-K): los aseguradores usan la misma etiqueta para su resultado de inversiones.
+NULL con "deuda_sin_leer"; NULL sin bandera es que no se leyó el balance. Un saldo propio con nombre de deuda que
+no lo es (los warrants de NNDM) se declara en no_es_deuda de sus propios y no cuenta. El NII se lee solo en una BDC
+(sic vacío en submissions y 10-K): los aseguradores usan la misma etiqueta para su resultado de inversiones.
 
 Auditoría (capa 1): cada corrida marca en banderas lo que hay que mirar, y el resumen lo lista con los valores.
 "ruta:campo" es que otra alternativa del campo lee bastante más que la elegida: al total le falta algo, o la otra
@@ -137,7 +138,7 @@ PREFIJOS = (("fasb.org/us-gaap", "us-gaap"), ("ifrs-full", "ifrs-full"), ("xbrl.
 # puede dar por 0 aunque el mapeo no la lea. Ante la duda el nombre cuenta como deuda: el error caro es el 0 falso.
 DEUDA_TAG = re.compile(r"Debt|Borrowing|Loan|Notes|Bond|Debenture|LineOfCredit|CommercialPaper", re.I)
 NO_DEUDA_TAG = re.compile(r"Receivable|Securities|Investment|Capacity|Asset|Allowance|Doubtful|Exposure|Commitment|"
-                          r"Guarantee", re.I)
+                          r"Guarantee|AdvancesTo", re.I)
 # Marca "nosuma:deuda", medida en la cartera el 2026-12-15: marca cuando las líneas de deuda del balance pasan la deuda
 # leída en más de UMBRAL_RUTA y la diferencia pasa el 1% de los activos (sin ese piso, NNDM marcaba 0,1 M). Sin las
 # correcciones de PROPIOS marca los 11 errores conocidos con deuda leída (PLUG, TLRY, AMT, ENB, CIG 2020), 4 de ellos
@@ -179,15 +180,17 @@ def _cargar_etiquetas():
     campos = {campo: alternativas(alts) for campo, alts in datos["comunes"].items()}
     propios = {symbol: {campo: alternativas(alts) for campo, alts in p["campos"].items()}
                for symbol, p in datos["propios"].items()}
+    no_es_deuda = {symbol: frozenset(p["no_es_deuda"]) for symbol, p in datos["propios"].items() if "no_es_deuda" in p}
     revisados = {(symbol, marca): (tuple(r["ejercicios"]), r["motivo"])
                  for symbol, marcas in datos["revisados"].items() for marca, r in marcas.items()}
-    return campos, propios, revisados
+    return campos, propios, revisados, no_es_deuda
 
 
 # Las tablas de siempre, armadas desde el archivo de etiquetas. CAMPOS: campo → alternativas (requeridos,
 # opcionales[, bandera]), cada componente una tupla de etiquetas. PROPIOS: symbol → {campo: alternativas}, delante de
-# CAMPOS. REVISADOS: (symbol, marca) → (ejercicios, motivo)
-CAMPOS, PROPIOS, REVISADOS = _cargar_etiquetas()
+# CAMPOS. REVISADOS: (symbol, marca) → (ejercicios, motivo). NO_ES_DEUDA: symbol → etiquetas con nombre de deuda
+# que no lo son
+CAMPOS, PROPIOS, REVISADOS, NO_ES_DEUDA = _cargar_etiquetas()
 TAGS_PROMEDIO = tuple(tag for alt in CAMPOS["acciones_prom"] for componente in alt[0] for tag in componente)
 
 # Estado de resultados de TradingView, en su orden: (etiqueta, campo declarado, cálculo). El cálculo vale cuando el
@@ -577,7 +580,8 @@ def _fila(symbol, cik, anual, idx, propios):
     # con un préstamo de 2018 ya cancelado). Sin balance, nada se leyó y queda vacía
     if fila["deuda"] == 0 or fila["deuda"] is None and fila["activos"] is not None:
         sin_total = fila["deuda"] is None or "deuda_suma" in banderas
-        if _declara_deuda(idx, anual) or sin_total and _declara_deuda_xbrl(cik, anual):
+        ignorar = NO_ES_DEUDA.get(symbol, frozenset())
+        if _declara_deuda(idx, anual, ignorar) or sin_total and _declara_deuda_xbrl(cik, anual, ignorar):
             fila["deuda"] = None
             banderas.append("deuda_sin_leer")
         elif fila["deuda"] is None:
@@ -707,11 +711,11 @@ def _alternativas(idx, alternativas, anual, absoluto):
         yield total, partes[0][1], max((p[2] for p in partes), key=ORDEN_ORIGEN.index), next(iter(bandera), None)
 
 
-def _declara_deuda(idx, anual):
+def _declara_deuda(idx, anual, ignorar):
     """True si al cierre del ejercicio hay algún saldo en moneda con nombre de deuda y distinto de 0, en cualquier
-    taxonomía, la propia de la empresa incluida."""
+    taxonomía, la propia de la empresa incluida, salvo las etiquetas de ignorar (no_es_deuda de sus propios)."""
     for tag, hechos in idx.items():
-        if not DEUDA_TAG.search(tag) or NO_DEUDA_TAG.search(tag):
+        if not DEUDA_TAG.search(tag) or NO_DEUDA_TAG.search(tag) or tag in ignorar:
             continue
         for unidad, h in hechos:
             if "start" not in h and len(unidad) == 3 and unidad.isupper() and float(h["val"]) \
@@ -720,11 +724,11 @@ def _declara_deuda(idx, anual):
     return False
 
 
-def _declara_deuda_xbrl(cik, anual):
+def _declara_deuda_xbrl(cik, anual, ignorar):
     """_declara_deuda sobre el XBRL del anual con sus hechos con dimensiones: la deuda que se informa solo por
     contraparte o por instrumento (CTRM 2024) no llega a companyfacts ni a los hechos sin dimensiones."""
     ruta = _xbrl_instancia(cik, anual["accn"])
-    return ruta is not None and _declara_deuda(_hechos_xbrl(ruta, anual, dimensiones=True), anual)
+    return ruta is not None and _declara_deuda(_hechos_xbrl(ruta, anual, dimensiones=True), anual, ignorar)
 
 
 def _deuda_no_sumada(fila, cik, anual, idx):
