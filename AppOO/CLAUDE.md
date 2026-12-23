@@ -186,9 +186,9 @@ fondos `X` fuera de cartera: hasta el 2026-12-08 la limpieza los salteaba sin mo
   2026-12-01 `cleanup_market` pedía el crumb con una sesión `requests` propia, Yahoo le contestaba 429 y la limpieza
   abortaba sin evaluar nada (BACKLOG 109). Si no contesta ningún lote, la corrida no sigue y el panel de APIs muestra
   Yahoo bloqueado.
-- **SEC:** User-Agent genérico (`_SEC_HEADERS`) y 0,11 s entre llamadas, por debajo del límite de 10 por segundo.
-  Si el padrón de la SEC no baja, `sync_market` no inserta nada esa corrida y `cleanup_market` no evalúa `otc` ni
-  `fondo_cerrado`, que necesita el cik del padrón.
+- **SEC:** User-Agent genérico (`SEC_HEADERS`, en `AppValuations/edgar_13f.py` junto al padrón `sec_tickers()`) y
+  0,11 s entre llamadas, por debajo del límite de 10 por segundo. Si el padrón de la SEC no baja, `sync_market` no
+  inserta nada esa corrida y `cleanup_market` no evalúa `otc` ni `fondo_cerrado`, que necesita el cik del padrón.
 - El conteo de cada corrida y el detalle por símbolo (`deslistados`, `conservados`, `fuera_detalle`) salen en la
   línea `CleanupMarket:` de `agentes.log`. Las líneas por símbolo del logger `Screener` no llegan: está en ERROR.
 
@@ -358,9 +358,19 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   ve `✗` en vez de `N`.
 - **`inst_ownership_pct` / `inst_score`, un escritor por columna:** `sync_institutional` escribe el ownership de Yahoo
   (puede pasar de 1; la UI lo acota a 100%) y `sync_13f_scores` lo lee para su término del 40% y escribe solo el
-  score, que no tiene techo. El ratio propio del 13F no se usa: el agregado duplica acciones. La frescura del
+  score. El ratio propio del 13F no se usa: el agregado duplica acciones. La frescura del
   ownership es el `last_run` de `Agente_InstitucionalScore`: hasta 24 h calcula, de 24 a 48 h difiere sin escribir,
   pasadas 48 h calcula y loguea ERROR. Si `tmp/agents_schedule.json` no se lee, no difiere.
+- **`inst_score` va de −0,2 a 1 desde el 2026-12-23** y en la práctica de −0,15 a 0,71. El ownership entra como
+  percentil dentro del grupo de `sec_form`, porque un ADR tiene la mayor parte de sus acciones fuera de los fondos
+  que presentan 13F (BP: 14% contra 90% de mediana en 10-K). El conteo entra como `log(fh_count)` sobre el log del
+  mayor de la corrida. Hasta ese día no tenía techo: el máximo era 2,30.
+  Un símbolo sin 13F (sin cusip) no lo escribe la corrida: el score que tenga queda viejo. Ese día se pasaron a NULL
+  los 30 que traían la escala anterior; el respaldo es `market_inst_score_bk_20261223`.
+- **`sec_form`:** formulario anual del emisor en la SEC (`10-K`, `20-F`, `40-F`), el último de los cuatro
+  trimestres del índice de EDGAR que ya baja `sync_edgar_funds`. Separa los grupos del percentil de ownership.
+  NULL es sin dato (cik nuevo sin anual todavía, como XOM) y se mide en el grupo `10-K`; un formulario que no
+  aparece en la corrida no pisa el guardado.
 - **`consenso_suma` NULL es "no se emitió Señal":** menos de `MIN_VOTOS_SENAL` votos con dato (`— S/D`), o fuera de
   la cartera y la ex-cartera, que es lo único que calcula `refresh_consenso_tags`. Un 0 entraría al modelo Buy
   (`load_consenso_features`) como una Señal neutral medida.

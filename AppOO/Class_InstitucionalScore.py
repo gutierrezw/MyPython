@@ -5,6 +5,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "App
 
 from Modulos_python import (
     yf,
+    bisect,
     datetime,
     logging,
     math,
@@ -14,6 +15,7 @@ from Modulos_python import (
 from Mysql_13F import Fondos13F
 from Mysql_Market import MarketScreen
 from Modulos_Utilitarios import read_json_tmp
+from edgar_13f import sec_tickers
 
 _logger = logging.getLogger("InstitucionalScore")
 _EDGAR_HEADERS = {"User-Agent": "InversionesWildaga Research Bot (gutierrez.madrid.wilmer@example.com)"}
@@ -22,6 +24,11 @@ _EDGAR_IDX_URL = "https://www.sec.gov/Archives/edgar/full-index/{anio}/QTR{trime
 # en la corrida siguiente. Hasta el 2026-12-22 las URL estaban fijas en 2025-T4 y 2026-T1, y ningun filer
 # nuevo entraba desde abril (las entidades nuevas de Vanguard, que desde mayo presenta 13F-NT)
 _EDGAR_IDX_TRIMESTRES = 4
+# formulario anual de cada emisor, del mismo company.idx: define contra qué grupo se mide su ownership.
+# Los fondos de EE. UU. tienen 90% de mediana en un 10-K, 69% en un 40-F (Canada) y 16% en un 20-F (ADR),
+# medido el 2026-12-23: contra el total, un ADR quedaba siempre abajo en el termino del 40% (BACKLOG 99)
+_EDGAR_FORMAS_ANUALES = ("10-K", "20-F", "40-F")
+_FORMA_SIN_DATO = "10-K"
 # el ownership de Yahoo lo escribe Agente_InstitucionalScore y el score lo LEE para su termino del
 # 40%: son dos @wait_rate(86400) independientes y nada fuerza el orden. El score tiene ventana=(0,6)
 # y el ownership no, asi que la hora del ownership deriva cada dia y puede caer dentro de esa franja.
@@ -37,6 +44,15 @@ def _safe_float(val):
         return float(val) if val is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def _percentil(valor, orden):
+    """Posicion de valor en la lista ordenada, de 0 (el menor) a 1 (el mayor); los empates toman la posicion media."""
+    if len(orden) < 2:
+        return 0.5
+    izq = bisect.bisect_left(orden, valor)
+    der = bisect.bisect_right(orden, valor)
+    return ((izq + der - 1) / 2) / (len(orden) - 1)
 
 
 class InstitucionalScore:
@@ -156,11 +172,13 @@ def sync_institutional(account) -> dict:
     return {"symbols_processed": len(symbols), "updated": updated}
 
 
-def _parse_edgar_13f_funds() -> list:
-    """Descarga el company.idx de EDGAR de los ultimos _EDGAR_IDX_TRIMESTRES trimestres y retorna lista de
-    (fund_name, cik) para todos los filers 13F-HR, con el nombre del trimestre mas nuevo."""
+def _parse_edgar_idx() -> tuple:
+    """Descarga el company.idx de EDGAR de los ultimos _EDGAR_IDX_TRIMESTRES trimestres y retorna
+    (funds, formas): funds es la lista de (fund_name, cik) de los filers 13F-HR, con el nombre del trimestre mas
+    nuevo; formas es {cik: (fecha, formulario)} con el ultimo formulario anual de _EDGAR_FORMAS_ANUALES."""
     seen_ciks = set()
     funds = []
+    formas = {}
     hoy = datetime.today()
     trimestre = hoy.year * 4 + (hoy.month - 1) // 3
     urls = [
@@ -173,6 +191,12 @@ def _parse_edgar_13f_funds() -> list:
             if not r.ok:
                 continue
             for line in r.text.splitlines():
+                partes = line.split()
+                if len(partes) >= 5 and partes[-4] in _EDGAR_FORMAS_ANUALES and partes[-3].isdigit():
+                    cik_forma = int(partes[-3])
+                    if partes[-2] > formas.get(cik_forma, ("",))[0]:
+                        formas[cik_forma] = (partes[-2], partes[-4])
+                    continue
                 if "13F-HR" not in line:
                     continue
                 idx = line.find("13F-HR")
@@ -187,32 +211,54 @@ def _parse_edgar_13f_funds() -> list:
                     continue
                 seen_ciks.add(cik)
                 funds.append((company_name[:200], cik))
-            _logger.warning(f"_parse_edgar_13f_funds: {len(funds)} filers 13F-HR desde {url}")
+            _logger.warning(f"_parse_edgar_idx: {len(funds)} filers 13F-HR desde {url}")
         except Exception as e:
-            _logger.warning(f"_parse_edgar_13f_funds [{url}]: {e}")
-    return funds
+            _logger.warning(f"_parse_edgar_idx [{url}]: {e}")
+    return funds, formas
 
 
-def sync_edgar_funds() -> dict:
+def sync_edgar_funds(account: str) -> dict:
     """Carga todos los filers 13F-HR de EDGAR en la tabla funds.
     INSERT IGNORE — no pisa registros existentes.
-    Fuente autoritativa de CIK y nombre oficial de cada fondo."""
+    Fuente autoritativa de CIK y nombre oficial de cada fondo.
+    Con la misma descarga escribe market.sec_form, el formulario anual de cada emisor de la cuenta."""
     fondos = Fondos13F()
     _logger.warning("sync_edgar_funds: descargando índice EDGAR...")
-    funds = _parse_edgar_13f_funds()
+    funds, formas = _parse_edgar_idx()
     if not funds:
         _logger.warning("sync_edgar_funds: índice vacío, abortando")
-        return {"total": 0, "inserted": 0}
+        return {"total": 0, "inserted": 0, "sec_form": 0}
     _logger.warning(f"sync_edgar_funds: {len(funds)} filers encontrados, insertando en BD...")
     inserted = fondos.bulk_insert_edgar_funds(funds)
     _logger.warning(f"sync_edgar_funds: {inserted} nuevos fondos insertados")
-    return {"total": len(funds), "inserted": inserted}
+    return {"total": len(funds), "inserted": inserted, "sec_form": _sync_sec_form(account, formas)}
+
+
+def _sync_sec_form(account: str, formas: dict) -> int:
+    """Escribe market.sec_form de los simbolos de la cuenta cuyo cik tiene formulario anual en el indice.
+    Un simbolo sin formulario en la ventana conserva el que tenia: una descarga sin dato no decide nada."""
+    sec = sec_tickers()
+    if not sec or not formas:
+        _logger.warning(f"sync_edgar_funds: sec_form sin escribir (padron SEC={len(sec)}, formas={len(formas)})")
+        return 0
+    market = MarketScreen()
+    escritos = 0
+    for symbol, mkt in market.load_market_inst_fields(account).items():
+        cik = sec.get(symbol, (None, None))[0]
+        forma = formas.get(int(cik), (None, None))[1] if cik else None
+        if forma and forma != mkt.get("sec_form"):
+            if market.update(upd=["sec_form"], val=[forma], symbol=symbol, account=account):
+                escritos += 1
+    return escritos
 
 
 def sync_13f_scores(account: str) -> dict:
     """
     Recalcula inst_score blendando inst_ownership_pct (40%) con fh_count 13F (20%),
-    fh_buy_ratio (20%) y flujo neto (20%), y actualiza market.
+    fh_buy_ratio (20%) y flujo neto (20%), y actualiza market. Los terminos estan en 0–1 (el flujo, en −1 a 1) desde el
+    2026-12-23 (BACKLOG 99): el ownership entra como percentil dentro de su grupo de market.sec_form (un ADR se
+    mide contra los ADR, no contra KO), y el conteo como log(fh_count) / log(mayor fh_count de la corrida).
+    Hasta ese dia el log entraba sin techo (1,75 con 6.375 fondos) y el ownership de Yahoo sin acotar.
 
     inst_ownership_pct lo escribe sync_institutional desde Yahoo — dueno unico de esa
     columna. Aca solo se lee. El ratio propio fh_total_shares / floatShares se elimino
@@ -240,6 +286,14 @@ def sync_13f_scores(account: str) -> dict:
     fh_stats = Fondos13F().load_fund_holdings_stats()
     inst_fields = inst.market.load_market_inst_fields(account)
     updated, skipped = 0, 0
+    puntuables = {s: m for s, m in inst_fields.items() if fh_stats.get(s, {}).get("fh_count", 0) > 0}
+    techo_log = math.log(max((fh_stats[s]["fh_count"] for s in puntuables), default=1))
+    ownership_grupo = {}
+    for m in puntuables.values():
+        if m.get("inst_ownership_pct") is not None:
+            ownership_grupo.setdefault(m.get("sec_form") or _FORMA_SIN_DATO, []).append(m["inst_ownership_pct"])
+    for valores in ownership_grupo.values():
+        valores.sort()
 
     for symbol, mkt in inst_fields.items():
         stats = fh_stats.get(symbol, {})
@@ -256,9 +310,12 @@ def sync_13f_scores(account: str) -> dict:
         full_exits = stats.get("full_exits") or 0
         flujo_neto = max(-1.0, min(1.0, (new_entrants - full_exits) / max(fh_count, 1)))
 
+        ownership = 0.0
+        if inst_ownership_pct is not None:
+            ownership = _percentil(inst_ownership_pct, ownership_grupo[mkt.get("sec_form") or _FORMA_SIN_DATO])
         score = round(
-            (inst_ownership_pct or 0.0) * 0.40
-            + math.log(max(fh_count, 1)) * 0.20
+            ownership * 0.40
+            + (math.log(fh_count) / techo_log if techo_log > 0 else 0.0) * 0.20
             + fh_buy_ratio * 0.20
             + flujo_neto * 0.20,
             4,

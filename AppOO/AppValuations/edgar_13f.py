@@ -8,6 +8,7 @@ from Mysql_13F import Fondos13F
 
 _logger = logging.getLogger("InstitucionalScore")
 _EDGAR_HEADERS = {"User-Agent": "InversionesWildaga Research Bot (gutierrez.madrid.wilmer@example.com)"}
+SEC_HEADERS = {"User-Agent": "AppOO research@appoo.com"}
 _EDGAR_SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 _EDGAR_ARCHIVES_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc_no_dashes}/{filename}"
 _OPENFIGI_URL = "https://api.openfigi.com/v3/mapping"
@@ -41,6 +42,22 @@ def _sec_get(url: str, timeout: int = 20) -> requests.Response | None:
         except Exception:
             return None
     return None
+
+
+def sec_tickers():
+    """{ticker: (cik, exchange)} del padrón de la SEC; {} si no se pudo bajar. Lo usan sync_market y cleanup_market
+    (Class_Screener) y el sec_form de sync_edgar_funds; vive acá para que el pipeline no importe la pantalla."""
+    try:
+        resp = requests.get(
+            "https://www.sec.gov/files/company_tickers_exchange.json", headers=SEC_HEADERS, timeout=30
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        i_tk, i_cik, i_ex = (data["fields"].index(c) for c in ("ticker", "cik", "exchange"))
+        return {f[i_tk]: (f[i_cik], f[i_ex]) for f in data["data"]}
+    except Exception as e:
+        _logger.warning(f"sec_tickers: {e}")
+        return {}
 
 
 def _get_latest_13f_accession(cik: str) -> tuple | None:

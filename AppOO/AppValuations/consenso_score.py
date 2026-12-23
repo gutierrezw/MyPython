@@ -34,7 +34,8 @@ MANTENER    — inst_score ≥ 0.25 OR fh_count ≥ 10
 REVISAR     — resto
 
 inst_score lo calcula sync_13f_scores (Class_InstitucionalScore.py), que es la fuente de la fórmula:
-inst_ownership_pct * 0.40 + log(max(fh_count,1)) * 0.20 + fh_buy_ratio * 0.20 + flujo_neto * 0.20
+percentil del ownership en su grupo de sec_form * 0.40 + log(fh_count) / log(mayor fh_count) * 0.20
++ fh_buy_ratio * 0.20 + flujo_neto * 0.20; los términos en 0–1 y el flujo en −1 a 1: el score va de −0,2 a 1
 """
 
 from AppValuations.valoracion_radar import valoracion

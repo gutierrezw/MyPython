@@ -521,12 +521,12 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
             conn.close()
 
     def load_market_inst_fields(self, account: str) -> dict:
-        """Retorna {symbol: {inst_ownership_pct, floatShares, sharesOutstanding}}."""
+        """Retorna {symbol: {inst_ownership_pct, floatShares, sharesOutstanding, sec_form}}."""
         conn = self._conectar(tabla="select.market")
         cursor = conn.cursor()
         try:
             cursor.execute(
-                "SELECT symbol, inst_ownership_pct, floatShares, sharesOutstanding "
+                "SELECT symbol, inst_ownership_pct, floatShares, sharesOutstanding, sec_form "
                 "FROM market WHERE account = %s AND categoriaActivo != 'X'",
                 (account,),
             )
@@ -535,6 +535,7 @@ class MarketScreen(BDsystem):  # -----------------------------------------------
                     "inst_ownership_pct": row[1],
                     "floatShares": row[2],
                     "sharesOutstanding": row[3],
+                    "sec_form": row[4],
                 }
                 for row in cursor.fetchall()
             }

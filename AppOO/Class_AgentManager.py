@@ -199,8 +199,10 @@ class AgentManager:
     @wait_rate(2592000, persist=True, ventana=(0, 6))
     def Agente_EdgarFunds(self):
         try:
-            result = sync_edgar_funds()
-            self._log_edgar.warning(f"EdgarFunds: total={result['total']} insertados={result['inserted']}")
+            result = sync_edgar_funds(account=self.account)
+            self._log_edgar.warning(
+                f"EdgarFunds: total={result['total']} insertados={result['inserted']} sec_form={result['sec_form']}"
+            )
         except Exception as e:
             self._log_edgar.error(f"Agente_EdgarFunds(): {e}")
 

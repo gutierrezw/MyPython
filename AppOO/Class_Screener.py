@@ -37,7 +37,7 @@ from AppValuations.consenso_score import (
     UMBRAL_DIVERGENCIA_CRIPTO,
     DIAS_HISTORIA_DIVERGENCIA_CRIPTO,
 )
-from AppValuations.edgar_13f import historia_13f
+from AppValuations.edgar_13f import SEC_HEADERS as _SEC_HEADERS, historia_13f, sec_tickers as _sec_tickers
 from AppValuations.valoracion_radar import (
     valoracion_historial,
     pares_por_grupo,
@@ -3119,7 +3119,6 @@ class Screener(tk.Frame):
         canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True, padx=8)
 
 
-_SEC_HEADERS ={"User-Agent": "AppOO research@appoo.com"}
 _SEC_NCSR_URL = (
     "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={:010d}&type=N-CSR"
     "&dateb=&owner=include&count=10&output=atom"
@@ -3150,21 +3149,6 @@ def _nasdaq_fetch():
     resp = requests.get(f"{base_url}?download=true", headers=headers, timeout=60)
     resp.raise_for_status()
     return resp.json().get("data", {}).get("rows") or [], total
-
-
-def _sec_tickers():
-    """{ticker: (cik, exchange)} del padrón de la SEC; {} si no se pudo bajar."""
-    try:
-        resp = requests.get(
-            "https://www.sec.gov/files/company_tickers_exchange.json", headers=_SEC_HEADERS, timeout=30
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        i_tk, i_cik, i_ex = (data["fields"].index(c) for c in ("ticker", "cik", "exchange"))
-        return {f[i_tk]: (f[i_cik], f[i_ex]) for f in data["data"]}
-    except Exception as e:
-        _logger.warning(f"_sec_tickers: {e}")
-        return {}
 
 
 def _sec_fondo_cerrado(cik):
