@@ -191,8 +191,12 @@ def serie_rendimiento_anual(m_datos, precio):
 
 def valoracion_historial(info, datos):
     """Serie anual y valoración desde el historial de yfinance, al precio del último cierre. Es el único armado de la
-    categoría I/S/N (cartera y ex-cartera) y de la banda de los dos gráficos de rendimiento por dividendo."""
-    precio = float(datos["Close"].iloc[-1]) if not datos.empty else None
+    categoría I/S/N (cartera y ex-cartera) y de la banda de los dos gráficos de rendimiento por dividendo.
+
+    El último cierre es el último con precio: Yahoo puede mandar la fila del día con el cierre vacío, y con ella el año
+    en curso quedaba sin rendimiento y la valoración sin método (UL, 2026-12-23)."""
+    cierres = pd.Series(dtype=float) if datos.empty else datos["Close"].dropna()
+    precio = float(cierres.iloc[-1]) if not cierres.empty else None
     y_datos = serie_rendimiento_anual(datos, precio)
     return y_datos, valoracion(dict(info, lastPrice=precio, trazaDividends=y_datos))
 
