@@ -55,13 +55,6 @@ CALL_RATIO_NEUTRO = 0.40  # calls/(calls+puts) ≥ 0.40 → 0   (< 0.40 → -1)
 FH_COUNT_POSITIVO = 20  # ≥ 20 fondos → +1
 FH_COUNT_NEUTRO = 5  # ≥  5 fondos → 0   (< 5 → -1)
 
-# Señal Institucional compuesta
-INST_SCORE_ACOMPANAR = 0.40
-BUY_RATIO_ACOMPANAR = 0.50
-FH_COUNT_ACOMPANAR = 20
-INST_SCORE_MANTENER = 0.25
-FH_COUNT_MANTENER = 10
-
 # Tabla de decisión (pct = suma / n_activos)
 NIVEL_UNANIME = None  # suma == n (todos positivos)
 NIVEL_CONSENSO = 0.60  # pct ≥ 0.60
