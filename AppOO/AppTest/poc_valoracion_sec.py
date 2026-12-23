@@ -330,6 +330,7 @@ def _filas_symbol(symbol, cik, anios, refrescar):
         filas.insert(0, _doce_meses(filas[0], *(_fila(symbol, cik, p, idx, propios) for p in periodos)))
     for fila in filas:
         fila["adr"] = _relacion_adr(idx, fila["fin"])
+        del fila["lecturas"]
     return filas
 
 
@@ -560,12 +561,13 @@ def _indice(facts):
 def _fila(symbol, cik, anual, idx, propios):
     fila = {"symbol": symbol, "cik": cik, "sic": anual["sic"], "form": anual["form"], "fin": anual["fin"].isoformat(),
             "presentado": anual["presentado"], "accn": anual["accn"]}
-    unidades, origenes, banderas, rutas = {}, set(), [], []
+    unidades, origenes, banderas, rutas, lecturas = {}, set(), [], [], {}
     for campo, alternativas in CAMPOS.items():
         completas = list(_alternativas(idx, propios.get(campo, []) + alternativas, anual, campo in ABSOLUTOS))
         r = completas[0] if completas else None
         fila[campo] = r[0] if r else None
         if r:
+            lecturas[campo] = {o[4]: o[0] for o in completas if o[1] == r[1]}
             unidades[campo] = r[1]
             origenes.add(r[2])
             if r[3]:
@@ -601,6 +603,7 @@ def _fila(symbol, cik, anual, idx, propios):
     fila["faltan"] = ",".join(c for c in CORE if fila[c] is None)
     fila["banderas"] = " ".join(banderas)
     fila["revisar"] = ""
+    fila["lecturas"] = lecturas
     # Un campo que quedó vacío (otra moneda, deuda_sin_leer) ya tiene su bandera
     for campo, elegida, otra in rutas:
         if fila[campo] is not None:
@@ -639,7 +642,10 @@ def _doce_meses(anual, acumulado, anterior):
     """Fila de los 12 meses que cierran en el 10-Q: el anual, más lo acumulado del ejercicio, menos lo mismo del año
     anterior. Los saldos son los del balance del 10-Q, las acciones promedio se ponderan por los días y el BPA es la
     suma de los trimestres, como en TradingView. Un flujo al que le falta una de las tres partes queda vacío: nunca se
-    completa con el anual. Las banderas y la auditoría son las de la lectura del 10-Q; las de _derivados se rehacen."""
+    completa con el anual. Las tres partes salen de la misma alternativa de etiquetas, la primera que leen las tres; si
+    ninguna lee las tres, cada parte va con la suya. Sin eso, una etiqueta que el 10-Q no trae mezcla dos definiciones
+    (XIFR: discontinuadas de la controlante en el anual y el total en los acumulados). Las banderas y la auditoría son
+    las de la lectura del 10-Q; las de _derivados se rehacen."""
     fila = dict(acumulado)
     peso = (date.fromisoformat(acumulado["fin"]) - date.fromisoformat(anual["fin"])).days / 365
     misma = len({anual["moneda"], acumulado["moneda"], anterior["moneda"]} - {None}) <= 1
@@ -647,6 +653,10 @@ def _doce_meses(anual, acumulado, anterior):
         partes = (anual[campo], acumulado[campo], anterior[campo])
         if campo in SALDOS:
             continue
+        lecturas = [f["lecturas"].get(campo, {}) for f in (anual, acumulado, anterior)]
+        comun = next((p for p in lecturas[0] if p in lecturas[1] and p in lecturas[2]), None)
+        if comun is not None and None not in partes:
+            partes = tuple(lect[comun] for lect in lecturas)
         if not misma or any(p is None for p in partes):
             fila[campo] = None
         elif campo in ACCIONES:
@@ -701,9 +711,9 @@ def _marcar(fila, marca, detalle):
 
 
 def _alternativas(idx, alternativas, anual, absoluto):
-    """(valor, unidad, origen, bandera) de cada alternativa completa, en el orden de preferencia: vale la primera, y
-    las demás sirven a la auditoría (marca "ruta")."""
-    for requeridos, opcionales, *bandera in alternativas:
+    """(valor, unidad, origen, bandera, posición) de cada alternativa completa, en el orden de preferencia: vale la
+    primera, y las demás sirven a la auditoría (marca "ruta") y a los 12 meses (_doce_meses)."""
+    for posicion, (requeridos, opcionales, *bandera) in enumerate(alternativas):
         partes = [_primero(idx, comp, anual) for comp in requeridos]
         if any(p is None for p in partes):
             continue
@@ -715,7 +725,8 @@ def _alternativas(idx, alternativas, anual, absoluto):
         if not partes or len({p[1] for p in partes}) > 1:
             continue
         total = sum(abs(p[0]) if absoluto else p[0] for p in partes)
-        yield total, partes[0][1], max((p[2] for p in partes), key=ORDEN_ORIGEN.index), next(iter(bandera), None)
+        yield (total, partes[0][1], max((p[2] for p in partes), key=ORDEN_ORIGEN.index), next(iter(bandera), None),
+               posicion)
 
 
 def _declara_deuda(idx, anual, ignorar):
@@ -1152,7 +1163,10 @@ def _ratios(fila, mcap, fx):
     def suma(*xs):
         return sum(xs) if all(x is not None for x in xs) else None
 
-    neto, patrimonio = positivo(fila["res_neto"]), positivo(fila["patrimonio"])
+    # P/E, payout, ROE y ROA van con el resultado de operaciones continuas, como Yahoo y TradingView: la venta de un
+    # negocio no mueve el ratio de ese año (CCI 2025: neto 444, continuas 1.103). Sin discontinuadas declaradas, 0
+    continuas = fila["res_neto"] - (fila["discontinuadas"] or 0) if fila["res_neto"] is not None else None
+    neto, patrimonio = positivo(continuas), positivo(fila["patrimonio"])
     ingresos, ebitda = positivo(fila["ingresos"]), positivo(fila["ebitda"])
     mcap_balance = mcap / fx if mcap and fx else None
     ev = suma(mcap_balance, fila["deuda_neta"])
@@ -1168,11 +1182,11 @@ def _ratios(fila, mcap, fx):
         "payout_fcf": div(fila["dividendos"], positivo(fila["fcf"])),
         "dn_ebitda": div(fila["deuda_neta"], ebitda),
         "cob_intereses": div(fila["ebit"], positivo(fila["intereses"])),
-        "roe": div(fila["res_neto"], patrimonio),
+        "roe": div(continuas, patrimonio),
         "ev_ebitda": div(ev, ebitda),
         "ev_ventas": div(ev, ingresos),
         "roic": div(nopat, positivo(capital)),
-        "roa": div(fila["res_neto"], positivo(fila["activos"])),
+        "roa": div(continuas, positivo(fila["activos"])),
         "margen_ebitda": div(fila["ebitda"], ingresos),
     }
 

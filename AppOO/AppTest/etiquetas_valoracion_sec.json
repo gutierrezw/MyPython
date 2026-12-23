@@ -318,7 +318,7 @@
         ],
         "dividendos": [
           {"requeridos": [["us-gaap:PaymentsOfDividendsCommonStock", "us-gaap:PaymentsOfDividends"]]},
-          {"motivo": "El 10-Q declara PaymentsOfDividendsCommonStock solo por trimestre: lo acumulado del ejercicio va con la línea del flujo de caja, que suma los dividendos de las RSU (2026: 2.475,6 M contra 2.361,0 M en 2025). Va después de la del anual, que en 2025 lee 3.180,8 M contra 3.157,2 M de esta",
+          {"motivo": "El 10-Q declara PaymentsOfDividendsCommonStock solo por trimestre: lo acumulado del ejercicio va con la línea del flujo de caja, que suma los dividendos de las RSU (2026: 2.475,6 M contra 2.361,0 M en 2025). Va después de la del anual, que en 2025 lee 3.180,8 M contra 3.157,2 M de esta. Los 12 meses van enteros con esta (2026: 3.271,8 M)",
            "requeridos": [["ext:PaymentsOfOrdinaryDividendsCommonStockAndShareBasedPaymentArrangement"]]}
         ]
       }
@@ -407,12 +407,15 @@
       }
     },
     "XIFR": {
-      "motivo": "El 10-Q no declara la amortización con la etiqueta del 10-K (Depreciation: 544 M en 2025): lo acumulado del ejercicio va con OtherDepreciationAndAmortization (2026: 429 M contra 419 M en 2025), que en el anual 2025 da 564 M porque suma otras amortizaciones. Va después de la del anual",
+      "motivo": "El 10-Q no declara la amortización con la etiqueta del 10-K (Depreciation: 544 M en 2025): lo acumulado del ejercicio va con OtherDepreciationAndAmortization (2026: 429 M contra 419 M en 2025), que en el anual 2025 da 564 M porque suma otras amortizaciones. Va después de la del anual; los 12 meses van enteros con esta (2026: 574 M). Las discontinuadas de la etiqueta común son el total, con los minoritarios (2023: 450 M), y el resultado neto es el de la controlante: van con la de la controlante, NetIncomeLossFromDiscontinuedOperationsAvailableToCommonShareholdersBasic (2023: 169 M). Los 10-Q declaran solo el total, así que los 12 meses van enteros con el total",
       "campos": {
         "da": [
           {"requeridos": [["us-gaap:DepreciationDepletionAndAmortization", "us-gaap:DepreciationAmortizationAndAccretionNet",
                            "us-gaap:DepreciationAndAmortization", "us-gaap:Depreciation"]]},
           {"requeridos": [["us-gaap:OtherDepreciationAndAmortization"]]}
+        ],
+        "discontinuadas": [
+          {"requeridos": [["us-gaap:NetIncomeLossFromDiscontinuedOperationsAvailableToCommonShareholdersBasic"]]}
         ]
       }
     },
@@ -505,6 +508,10 @@
     "WKHS": {
       "ruta:deuda": {"ejercicios": ["2016", "2017", "2023", "2024"],
                      "motivo": "2016: NotesPayable (13,5 M) es de una nota, no del balance, cuyo pasivo corriente es 4,3 M; 2017: la suma por instrumento cuenta dos veces el pagaré de 5,75 M (LongTermNotesPayable y SeniorNotesCurrent del 10-K 2018); 2023 y 2024: DebtCurrent (76,3 y 68,4 M) es la deuda de Motiv, del 10-K 2025"}
+    },
+    "XIFR": {
+      "ruta:discontinuadas": {"ejercicios": ["2021", "2022", "2023", "2025"],
+                              "motivo": "la otra ruta es el total, con los minoritarios: 158, 152, 450 y -37 contra 33, 32, 169 y -21 de la controlante, que es la base del resultado neto"}
     },
     "CCI": {
       "ruta:discontinuadas": {"ejercicios": ["2025", "2026"],

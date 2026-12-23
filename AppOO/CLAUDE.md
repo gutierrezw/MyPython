@@ -429,8 +429,11 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   warrants de NNDM) va en `no_es_deuda` de sus `propios` y deja de impedir el 0. La deuda que se declara solo por
   instrumento, con dimensión y sin total, se lee en los `propios` con `etiqueta#Eje`, la suma entre los miembros del
   eje (las notas y la titulización de PFLT, en `CreditFacilityAxis`).
-- **`payout` es en caja:** dividendos pagados / resultado neto del ejercicio. Contra TradingView se compara con su
-  payout de 12 meses, que también es en caja. El anual de TradingView es dividendo por acción / BPA y no coincide
+- **`pe`, `payout`, `roe` y `roa` van con operaciones continuas** (`res_neto − discontinuadas`, NULL leído como 0)
+  desde el 2026-12-23, como Yahoo y TradingView: la venta de un negocio no mueve el ratio de ese año (SWK 2022: P/E
+  10,8 con el neto, 67,6 con continuas). Los 12 meses toman sus tres partes de la misma alternativa de etiquetas.
+- **`payout` es en caja:** dividendos pagados / resultado de operaciones continuas. Contra TradingView se compara con
+  su payout de 12 meses, que también es en caja. El anual de TradingView es dividendo por acción / BPA y no coincide
   cuando un pago se corre de año (ABEV 2024: 28% contra 60%).
 
 **13F, órdenes y alertas**
