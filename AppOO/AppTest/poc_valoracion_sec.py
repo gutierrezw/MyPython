@@ -7,7 +7,8 @@ Por cada acción de la cartera de Stock:
      vale el número tal como salió en el anual de ese ejercicio (lo que se sabía ese día), no el reexpresado después
   4. anual que la API no trae, empresa con etiquetas propias mapeadas (propios) o carátula sin total → el XBRL de ese
      filing. Quien tiene más de una clase de acciones las declara en la carátula solo por clase, y la API no trae los
-     hechos con dimensiones: "etiqueta#clases" es su suma (SMR, LUNR)
+     hechos con dimensiones: "etiqueta#clases" es su suma (SMR, LUNR). "etiqueta#Eje" es lo mismo sobre otro eje, para
+     el dato que se declara solo por instrumento (las notas de PFLT, en CreditFacilityAxis)
   5. flujo de inversión que el capex no explica → bandera "hueco": hay que mapear las etiquetas propias de la
      empresa. El hueco nunca se rellena con un supuesto
   6. ratios al cierre de cada ejercicio (fin), con el precio y el tipo de cambio de ese día, como los publica
@@ -129,7 +130,8 @@ ACCIONES = {"acciones", "acciones_prom", "acciones_dil"}
 POR_ACCION = {"bpa", "bpa_diluido"}
 CARATULA = "dei:EntityCommonStockSharesOutstanding"
 POR_ACCN = {CARATULA}
-# Un hecho cuya única dimensión es la clase de acción entra en "etiqueta#clases", sumado entre las clases
+# Un hecho cuya única dimensión es la clase de acción entra en "etiqueta#clases", sumado entre las clases; uno cuya
+# única dimensión es otro eje que nombra el archivo de etiquetas (EJES), en "etiqueta#Eje"
 EJE_CLASES = "StatementClassOfStockAxis"
 SUFIJO_CLASES = "#clases"
 PREFIJOS = (("fasb.org/us-gaap", "us-gaap"), ("ifrs-full", "ifrs-full"), ("xbrl.sec.gov/dei", "dei"),
@@ -137,8 +139,9 @@ PREFIJOS = (("fasb.org/us-gaap", "us-gaap"), ("ifrs-full", "ifrs-full"), ("xbrl.
 # Un saldo con este nombre, en cualquier taxonomía, es indicio de deuda: si hay uno distinto de 0, la deuda no se
 # puede dar por 0 aunque el mapeo no la lea. Ante la duda el nombre cuenta como deuda: el error caro es el 0 falso.
 DEUDA_TAG = re.compile(r"Debt|Borrowing|Loan|Notes|Bond|Debenture|LineOfCredit|CommercialPaper", re.I)
-NO_DEUDA_TAG = re.compile(r"Receivable|Securities|Investment|Capacity|Asset|Allowance|Doubtful|Exposure|Commitment|"
-                          r"Guarantee|AdvancesTo", re.I)
+# La deuda de titulización (AssetBackedDebt, PFLT) sí es deuda
+NO_DEUDA_TAG = re.compile(r"Receivable|Securities|Investment|Capacity|Asset(?!Backed)|Allowance|Doubtful|Exposure|"
+                          r"Commitment|Guarantee|AdvancesTo", re.I)
 # Marca "nosuma:deuda", medida en la cartera el 2026-12-15: marca cuando las líneas de deuda del balance pasan la deuda
 # leída en más de UMBRAL_RUTA y la diferencia pasa el 1% de los activos (sin ese piso, NNDM marcaba 0,1 M). Sin las
 # correcciones de PROPIOS marca los 11 errores conocidos con deuda leída (PLUG, TLRY, AMT, ENB, CIG 2020), 4 de ellos
@@ -192,6 +195,10 @@ def _cargar_etiquetas():
 # que no lo son
 CAMPOS, PROPIOS, REVISADOS, NO_ES_DEUDA = _cargar_etiquetas()
 TAGS_PROMEDIO = tuple(tag for alt in CAMPOS["acciones_prom"] for componente in alt[0] for tag in componente)
+EJES = frozenset(tag.partition("#")[2]
+                 for alts in (*CAMPOS.values(), *(a for p in PROPIOS.values() for a in p.values()))
+                 for alt in alts for parte in alt[:2] for componente in parte for tag in componente
+                 if "#" in tag and not tag.endswith(SUFIJO_CLASES))
 
 # Estado de resultados de TradingView, en su orden: (etiqueta, campo declarado, cálculo). El cálculo vale cuando el
 # campo no está: un campo de la fila ya calculado, o un par (a, b) que es a − b. Lo calculado se marca con "*".
@@ -906,9 +913,9 @@ def _archivo_filing(cik, accn, ruta, elegir):
 def _hechos_xbrl(ruta, anual, dimensiones=False):
     """{tag: [(unidad, hecho)]} con los hechos numéricos del XBRL, en la forma de companyfacts: sin dimensiones, salvo
     que se pidan (y entonces sin decir cuáles). Los que tienen por única dimensión la clase de acción entran además en
-    "tag#clases", sumados entre las clases de cada período."""
+    "tag#clases", sumados entre las clases de cada período; los de un eje de EJES, en "tag#Eje"."""
     raiz = ET.parse(ruta).getroot()
-    contextos, unidades, hechos, clases = {}, {}, {}, {}
+    contextos, unidades, hechos, sumas = {}, {}, {}, {}
     for el in raiz:
         local = el.tag.rpartition("}")[2] if isinstance(el.tag, str) else ""
         if local == "context":
@@ -925,37 +932,39 @@ def _hechos_xbrl(ruta, anual, dimensiones=False):
             continue
         uri, _, local = el.tag[1:].partition("}")
         tag = f"{_prefijo(uri)}:{local}"
-        periodo = {k: v for k, v in ctx.items() if k != "clase"}
-        if "clase" in ctx:
-            # Una vez por clase: un inline repite el hecho donde aparece
-            clases.setdefault((tag, unidad, tuple(periodo.items())), {})[ctx["clase"]] = val
+        periodo = {k: v for k, v in ctx.items() if k not in ("sufijo", "miembro")}
+        if "sufijo" in ctx:
+            # Una vez por miembro: un inline repite el hecho donde aparece
+            sumas.setdefault((tag + ctx["sufijo"], unidad, tuple(periodo.items())), {})[ctx["miembro"]] = val
             if not dimensiones:
                 continue
         hecho = dict(periodo, val=val, accn=anual["accn"], filed=anual["presentado"], origen="xbrl")
         hechos.setdefault(tag, []).append((unidad, hecho))
-    for (tag, unidad, periodo), por_clase in clases.items():
-        hecho = dict(periodo, val=sum(por_clase.values()), accn=anual["accn"], filed=anual["presentado"], origen="xbrl")
-        hechos.setdefault(tag + SUFIJO_CLASES, []).append((unidad, hecho))
+    for (tag, unidad, periodo), por_miembro in sumas.items():
+        hecho = dict(periodo, val=sum(por_miembro.values()), accn=anual["accn"], filed=anual["presentado"],
+                     origen="xbrl")
+        hechos.setdefault(tag, []).append((unidad, hecho))
     return hechos
 
 
 def _contexto(el, dimensiones):
-    """{start, end} o {end} del contexto, con "clase" si su única dimensión es la clase de acción; None si lleva otras
-    dimensiones y no se piden."""
-    datos, clases, otras = {}, [], False
+    """{start, end} o {end} del contexto, con "sufijo" y "miembro" si su única dimensión es la clase de acción o un eje
+    de EJES; None si lleva otras dimensiones y no se piden."""
+    datos, miembros, otras = {}, [], False
     for sub in el.iter():
         local = sub.tag.rpartition("}")[2]
-        if local == "explicitMember" and sub.get("dimension", "").rpartition(":")[2] == EJE_CLASES:
-            clases.append(sub.text.strip())
+        eje = sub.get("dimension", "").rpartition(":")[2]
+        if local == "explicitMember" and (eje == EJE_CLASES or eje in EJES):
+            miembros.append((SUFIJO_CLASES if eje == EJE_CLASES else f"#{eje}", sub.text.strip()))
         elif local in ("explicitMember", "typedMember", "scenario"):
             otras = True
         elif local == "startDate":
             datos["start"] = sub.text.strip()
         elif local in ("endDate", "instant"):
             datos["end"] = sub.text.strip()
-    if len(clases) == 1 and not otras:
-        datos["clase"] = clases[0]
-    elif (clases or otras) and not dimensiones:
+    if len(miembros) == 1 and not otras:
+        datos["sufijo"], datos["miembro"] = miembros[0]
+    elif (miembros or otras) and not dimensiones:
         return None
     return datos
 

@@ -7,7 +7,8 @@
     "revisados: por símbolo y marca de la auditoría, los ejercicios revisados con el dato correcto: no se vuelven a marcar.",
     "Alternativa: requeridos, opcionales, bandera y motivo, todos optativos. Cada componente es una lista de etiquetas y vale la primera que tenga dato. La alternativa vale si están todos sus requeridos, y los opcionales suman si están; sin requeridos, vale con cualquiera de sus opcionales. La bandera marca la fila que tomó esa alternativa.",
     "\"@nombre\" entre los componentes son los componentes de listas.nombre; entre las alternativas, las alternativas de grupos.nombre.",
-    "\"etiqueta#clases\" es la suma entre las clases de acción de los hechos cuya única dimensión es la clase, leídos del XBRL del filing: quien tiene más de una clase declara la carátula solo por clase, sin total (SMR, LUNR). Supone que todas las clases valen lo mismo por acción: no sirve para clases con otra relación económica (BRK A y B)."
+    "\"etiqueta#clases\" es la suma entre las clases de acción de los hechos cuya única dimensión es la clase, leídos del XBRL del filing: quien tiene más de una clase declara la carátula solo por clase, sin total (SMR, LUNR). Supone que todas las clases valen lo mismo por acción: no sirve para clases con otra relación económica (BRK A y B).",
+    "\"etiqueta#Eje\", con cualquier otro eje de dimensión (CreditFacilityAxis), es lo mismo sobre ese eje: la suma entre sus miembros de los hechos cuya única dimensión es ese eje. Sirve para el dato que la empresa declara solo por instrumento, sin total (PFLT). El eje se lee solo si alguna etiqueta de este archivo lo nombra."
   ],
   "listas": {
     "instrumentos_lp": {
@@ -455,6 +456,14 @@
                    "opcionales": [["us-gaap:OtherLoansPayableCurrent"], ["us-gaap:OtherLoansPayableLongTerm"]]}]
       },
       "no_es_deuda": ["ext:LiabilityInRespectOfConvertibleNotesAndWarrants"]
+    },
+    "PFLT": {
+      "motivo": "BDC: la deuda es la línea de crédito, las notas y la deuda de titulización. Las notas (2026, 2029, 2031) se declaran solo por instrumento, en CreditFacilityAxis, sin total. La titulización (ext:AssetBackedDebtNet) tiene total en 2022 y 2023 y desde 2024 va solo por instrumento. Con las dos la deuda coincide con el pasivo del balance menos sus otras líneas: 672,8 M en 2022, 495,5 en 2023, 1.177,0 en 2024, 1.776,7 en 2025 y 1.515,3 en 2026; leyendo solo la línea de crédito eran 264,6, 85,6, 443,9, 684,5 y 263,8. No entra la deuda de los fondos conjuntos (PennantPark Senior Secured Loan Fund I y II, Hamilton Lane), que va con el eje de partes relacionadas: no es deuda de PFLT",
+      "campos": {
+        "deuda": [{"requeridos": [["us-gaap:LineOfCredit"]],
+                   "opcionales": [["us-gaap:LongTermNotesPayable#CreditFacilityAxis"],
+                                  ["ext:AssetBackedDebtNet", "ext:AssetBackedDebtNet#CreditFacilityAxis"]]}]
+      }
     }
   },
   "revisados": {
