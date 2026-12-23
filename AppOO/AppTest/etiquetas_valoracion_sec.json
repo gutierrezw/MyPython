@@ -137,7 +137,10 @@
       {"requeridos": [["us-gaap:DepreciationDepletionAndAmortization", "us-gaap:DepreciationAmortizationAndAccretionNet",
                        "us-gaap:DepreciationAndAmortization", "us-gaap:Depreciation",
                        "ifrs-full:DepreciationAndAmortisationExpense",
-                       "ifrs-full:AdjustmentsForDepreciationAndAmortisationExpense"]]}
+                       "ifrs-full:AdjustmentsForDepreciationAndAmortisationExpense"]]},
+      {"motivo": "Quien declara la depreciación y la amortización por separado, sin total (ABEV). Su total es el ajuste del flujo con el deterioro (AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLoss…), que difiere en menos de 40 M BRL por año y no se usa: el deterioro no es D&A",
+       "requeridos": [["ifrs-full:DepreciationExpense"]],
+       "opcionales": [["ifrs-full:AmortisationExpense"]]}
     ],
     "intereses": [
       {"requeridos": [["us-gaap:InterestExpense", "us-gaap:InterestExpenseNonoperating", "us-gaap:InterestExpenseDebt",
