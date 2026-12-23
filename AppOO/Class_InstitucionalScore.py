@@ -17,10 +17,11 @@ from Modulos_Utilitarios import read_json_tmp
 
 _logger = logging.getLogger("InstitucionalScore")
 _EDGAR_HEADERS = {"User-Agent": "InversionesWildaga Research Bot (gutierrez.madrid.wilmer@example.com)"}
-_EDGAR_IDX_URLS = [
-    "https://www.sec.gov/Archives/edgar/full-index/2026/QTR1/company.idx",
-    "https://www.sec.gov/Archives/edgar/full-index/2025/QTR4/company.idx",
-]
+_EDGAR_IDX_URL = "https://www.sec.gov/Archives/edgar/full-index/{anio}/QTR{trimestre}/company.idx"
+# el padron se arma con el trimestre en curso y los 3 anteriores: un fondo que presenta su primer 13F entra
+# en la corrida siguiente. Hasta el 2026-12-22 las URL estaban fijas en 2025-T4 y 2026-T1, y ningun filer
+# nuevo entraba desde abril (las entidades nuevas de Vanguard, que desde mayo presenta 13F-NT)
+_EDGAR_IDX_TRIMESTRES = 4
 # el ownership de Yahoo lo escribe Agente_InstitucionalScore y el score lo LEE para su termino del
 # 40%: son dos @wait_rate(86400) independientes y nada fuerza el orden. El score tiene ventana=(0,6)
 # y el ownership no, asi que la hora del ownership deriva cada dia y puede caer dentro de esa franja.
@@ -156,11 +157,17 @@ def sync_institutional(account) -> dict:
 
 
 def _parse_edgar_13f_funds() -> list:
-    """Descarga company.idx de EDGAR y retorna lista de (fund_name, cik)
-    para todos los filers 13F-HR. Un solo download (~5MB)."""
+    """Descarga el company.idx de EDGAR de los ultimos _EDGAR_IDX_TRIMESTRES trimestres y retorna lista de
+    (fund_name, cik) para todos los filers 13F-HR, con el nombre del trimestre mas nuevo."""
     seen_ciks = set()
     funds = []
-    for url in _EDGAR_IDX_URLS:
+    hoy = datetime.today()
+    trimestre = hoy.year * 4 + (hoy.month - 1) // 3
+    urls = [
+        _EDGAR_IDX_URL.format(anio=t // 4, trimestre=t % 4 + 1)
+        for t in range(trimestre, trimestre - _EDGAR_IDX_TRIMESTRES, -1)
+    ]
+    for url in urls:
         try:
             r = requests.get(url, headers=_EDGAR_HEADERS, timeout=60)
             if not r.ok:

@@ -429,6 +429,15 @@ reversiones, con la tabla de una línea por columna: `20-Proyecto/ref-bd-columna
   fondo no registrado). Sin el 2 el filing se recorre en cada corrida sin avanzar.
 - **`fund_holdings.value` está en USD.** La SEC pide el valor en dólares desde los filings del 2023-01-03 y en miles
   antes, así que `parse_13f_xml` recibe `filing_date` y multiplica por 1.000 solo los anteriores.
+- **`fund_holdings.shares` es la suma de los renglones del XML** por cusip y `option_type`: un fondo reparte la
+  tenencia en varias `infoTable`. Hasta el 2026-12-22 quedaba el último renglón.
+- **Un cusip que `sync_13f_holdings` aprende entra con su historia:** el paso 1c relee los XML en disco con
+  `registros_historia_13f` antes de cargar la corrida. Sin eso cada fondo que lo tiene se lee como nuevo (RIO
+  marcaba 89% de compras el 2026-12-22).
+- **`fh_count`, `fh_buy_ratio`, `fh_sell_ratio`, `new_entrants` y `full_exits` cuentan solo el fondo cuyo último
+  13F es del período vigente** (`_ventanas_13f`, `Mysql_13F.py`: plazo de 45 días) y lo comparan con su 13F
+  anterior. Sin 13F anterior, o sin filas del símbolo hasta esa fecha, el fondo cuenta en `fh_count` y no en la
+  base. La presencia se mide en `fund_holdings`; la columna `operation` no entra en los conteos.
 - **`order_trader.sync_broker`:** si la fila es fiable, independiente de `status`, que es lo que contestó el broker.
   `SIN_CONFIRMAR` cuenta como comprometida para el gate H5. `resolve_unconfirmed_orders(client, account, vehiculo)`
   la cruza por símbolo y disparo (`json_detalle.resultado.stop_final`, tolerancia 0,5%) y a la hora la marca

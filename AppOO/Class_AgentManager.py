@@ -237,7 +237,8 @@ class AgentManager:
             result = sync_13f_holdings(account=self.account)
             self._log_edgar.warning(
                 f"13FHoldings: archivos={result['xml_files']} "
-                f"holdings={result['inserted_holdings']} opciones={result['inserted_options']}"
+                f"holdings={result['inserted_holdings']} opciones={result['inserted_options']} "
+                f"historia={result['historia']}"
             )
             deleted = Fondos13F().cleanup_fund_holdings_nulls()
             self._log_edgar.warning(f"13FHoldings cleanup: eliminadas={deleted} filas NULL")

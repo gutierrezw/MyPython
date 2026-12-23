@@ -262,8 +262,11 @@ def aprende_cusips_desde_emisores(account: str, emisores: dict, cusip_map: dict,
 def parse_13f_xml(filepath: str, filing_date) -> list:
     """Parsea un XML 13F-HR y retorna lista de {cusip, name, shares, value, option_type}.
     value en USD: un filing anterior a _13F_VALOR_EN_DOLARES_DESDE lo trae en miles.
-    option_type: None=acciones directas, 'CALL'/'PUT'=opciones sobre acciones."""
-    positions = []
+    option_type: None=acciones directas, 'CALL'/'PUT'=opciones sobre acciones.
+    Una posicion por cusip y option_type: el fondo que reparte la tenencia en varias infoTable (un renglon por
+    gestor o por discrecion de voto) la informa sumada. Hasta el 2026-12-22 quedaba solo el ultimo renglon:
+    BlackRock declaraba 24,8 M de acciones de CIG en 7 renglones y se guardaban 201."""
+    acumulado = {}
     escala = 1000 if str(filing_date) < _13F_VALOR_EN_DOLARES_DESDE else 1
     try:
         tree = ET.parse(filepath)
@@ -278,18 +281,63 @@ def parse_13f_xml(filepath: str, filing_date) -> list:
             put_call = (info.findtext("tf:putCall", namespaces=_13F_NS) or "").strip().upper()
             option_type = put_call if put_call in ("CALL", "PUT") else None
             if cusip and shares:
-                positions.append(
-                    {
-                        "cusip": cusip,
-                        "name": name,
-                        "shares": shares,
-                        "value": value,
-                        "option_type": option_type,
-                    }
+                pos = acumulado.setdefault(
+                    (cusip, option_type),
+                    {"cusip": cusip, "name": name, "shares": 0, "value": None, "option_type": option_type},
                 )
+                pos["shares"] += shares
+                if value is not None:
+                    pos["value"] = (pos["value"] or 0) + value
     except Exception as e:
         _logger.warning(f"parse_13f_xml [{filepath}]: {e}")
-    return positions
+    return list(acumulado.values())
+
+
+def registros_historia_13f(objetivo: dict) -> list:
+    """Arma las filas de fund_holdings de los cusip de `objetivo` ({cusip: symbol}) desde los 13F ya cargados.
+
+    Un cusip que se aprende tarde no tiene historia: el pipeline descarto sus posiciones mientras no lo reconocia,
+    y esos filings ya estan con processed=1. Sin historia, cada fondo que lo tiene se lee como NUEVO (RIO, el
+    2026-12-22, marcaba 89% de compras). Recorre los XML en disco del mas viejo al mas nuevo con su propio estado
+    previo: el de load_fund_holdings_prev ya trae el ultimo filing y convertiria todo en HOLD.
+    Lee unos 30.000 XML, cerca de 20 minutos. No escribe: el upsert lo hace quien lo llama."""
+    fondos = Fondos13F()
+    fund_ids, prev, records = {}, {}, []
+    for entry in fondos.load_fund_filings_all(processed=1):
+        filepath = os.path.join(_13F_SAVE_DIR, entry["filename"])
+        if not os.path.exists(filepath):
+            continue
+        cik = entry["cik"]
+        if cik not in fund_ids:
+            fund_ids[cik] = fondos.get_fund_id_by_cik(cik)
+        fund_id = fund_ids[cik]
+        if not fund_id:
+            continue
+        for pos in parse_13f_xml(filepath, entry["filing_date"]):
+            symbol = objetivo.get(pos["cusip"])
+            if not symbol:
+                continue
+            opt = pos.get("option_type") or "STK"
+            clave = (fund_id, pos["cusip"], opt)
+            shares_prev = prev.get(clave)
+            operation, shares_delta, pct_change = _movimiento_13f(pos["shares"], shares_prev)
+            prev[clave] = pos["shares"]
+            records.append(
+                (
+                    fund_id,
+                    symbol,
+                    pos["shares"],
+                    shares_prev,
+                    shares_delta,
+                    pct_change,
+                    operation,
+                    entry["filing_date"],
+                    pos["value"],
+                    pos["cusip"],
+                    opt,
+                )
+            )
+    return records
 
 
 def sync_13f_holdings(account: str) -> dict:
@@ -325,8 +373,15 @@ def sync_13f_holdings(account: str) -> dict:
         for pos in positions:
             if pos["cusip"] not in cusip_map and pos.get("name"):
                 emisores.setdefault(pos["cusip"], pos["name"])
-    if emisores:
-        cusip_map.update({c: s for s, c in aprende_cusips_desde_emisores(account, emisores, cusip_map).items()})
+    aprendidos = aprende_cusips_desde_emisores(account, emisores, cusip_map) if emisores else {}
+    cusip_map.update({c: s for s, c in aprendidos.items()})
+
+    # Paso 1c: historia de los cusip recien aprendidos, antes del paso 2 para que su estado previo la incluya.
+    # Hasta el 2026-12-22 se cargaba a mano con AppTest/run_carga_13f_cusips_nuevos.py
+    historia = registros_historia_13f({c: s for s, c in aprendidos.items()}) if aprendidos else []
+    if historia:
+        fondos.bulk_upsert_fund_holdings(historia)
+        _logger.warning(f"sync_13f_holdings: historia de {len(aprendidos)} cusip aprendidos, {len(historia)} filas")
 
     # Paso 2: bulk upsert fund_holdings
     _logger.warning("sync_13f_holdings: cargando estado previo de fund_holdings...")
@@ -344,19 +399,7 @@ def sync_13f_holdings(account: str) -> dict:
             shares = pos["shares"]
             prev_key = (fund_id, pos["cusip"], opt)
             shares_prev = prev_map.get(prev_key)
-
-            if shares_prev is None:
-                operation, shares_delta, pct_change = "NEW", None, None
-            elif shares > shares_prev:
-                operation = "BUY"
-                shares_delta = shares - shares_prev
-                pct_change = round(shares_delta / shares_prev, 4) if shares_prev > 0 else None
-            elif shares < shares_prev:
-                operation = "SELL"
-                shares_delta = shares - shares_prev
-                pct_change = round(shares_delta / shares_prev, 4) if shares_prev > 0 else None
-            else:
-                operation, shares_delta, pct_change = "HOLD", 0, 0.0
+            operation, shares_delta, pct_change = _movimiento_13f(shares, shares_prev)
 
             # Actualizar prev_map en memoria para que el siguiente filing del mismo fondo
             # compare contra este (permite BUY/SELL/HOLD entre trimestres consecutivos)
@@ -406,7 +449,19 @@ def sync_13f_holdings(account: str) -> dict:
         "xml_files": len(unprocessed),
         "inserted_holdings": inserted_holdings,
         "inserted_options": inserted_options,
+        "historia": len(historia),
     }
+
+
+def _movimiento_13f(shares: int, shares_prev: int | None) -> tuple:
+    """(operation, shares_delta, pct_change) de una posicion contra la del filing anterior del mismo fondo."""
+    if shares_prev is None:
+        return "NEW", None, None
+    if shares == shares_prev:
+        return "HOLD", 0, 0.0
+    shares_delta = shares - shares_prev
+    pct_change = round(shares_delta / shares_prev, 4) if shares_prev > 0 else None
+    return ("BUY" if shares > shares_prev else "SELL"), shares_delta, pct_change
 
 
 _MOVIMIENTOS_13F = ("Entran", "Suben", "Mantienen", "Bajan", "Salen", "Sin 13F ant", "Sin 13F")

@@ -1,8 +1,23 @@
 from Modulos_Mysql import BDsystem
-from Modulos_python import datetime, connect, logging
+from Modulos_python import date, timedelta, connect, logging
 
 
 _logger = logging.getLogger("Mysql")
+_13F_PLAZO_DIAS = 45
+
+
+def _ventanas_13f(hoy: date) -> tuple:
+    """(corte, previo) del 13F vigente: corte es el dia siguiente al cierre del ultimo trimestre cuyo plazo de
+    presentacion (cierre + 45 dias, corrido al lunes si cae en fin de semana) ya vencio, y previo el comienzo del
+    trimestre anterior. El 22-12-2026 son el 01-10 y el 01-07: los filings del cierre de setiembre."""
+    corte = date(hoy.year, 3 * ((hoy.month - 1) // 3) + 1, 1)
+    while True:
+        plazo = corte - timedelta(days=1) + timedelta(days=_13F_PLAZO_DIAS)
+        plazo += timedelta(days=(7 - plazo.weekday()) % 7 if plazo.weekday() >= 5 else 0)
+        previo = date(corte.year - (corte.month <= 3), (corte.month - 4) % 12 + 1, 1)
+        if plazo < hoy:
+            return corte, previo
+        corte = previo
 
 
 class Fondos13F(BDsystem):  # ----------------------------------------------------------------------------------------
@@ -110,7 +125,9 @@ class Fondos13F(BDsystem):  # --------------------------------------------------
         """Retorna lista de (fund_name, cik) con CIK asignado, ordenada por cik.
 
         Si se pasa account, filtra solo fondos que tienen holdings en símbolos
-        de la tabla market para esa cuenta (Opción B — ~7.7K vs 98K total).
+        de la tabla market para esa cuenta (Opción B — ~7.7K vs 98K total), mas los que nunca bajaron un 13F:
+        sin eso un fondo nuevo del padron no tiene holdings y no entra nunca. Hasta el 2026-12-22 quedaban afuera
+        los 533 fondos sin filing, entre ellos las entidades nuevas de Vanguard.
         """
         conn = self._conectar(tabla="select.market")
         cursor = conn.cursor()
@@ -120,7 +137,10 @@ class Fondos13F(BDsystem):  # --------------------------------------------------
                     "SELECT DISTINCT f.fund_name, f.cik FROM funds f "
                     "INNER JOIN fund_holdings fh ON fh.fund_id = f.id "
                     "INNER JOIN market m ON m.symbol = fh.symbol AND m.account = %s "
-                    "WHERE f.cik IS NOT NULL ORDER BY f.cik",
+                    "WHERE f.cik IS NOT NULL "
+                    "UNION SELECT f.fund_name, f.cik FROM funds f "
+                    "WHERE f.cik IS NOT NULL AND NOT EXISTS (SELECT 1 FROM fund_filings ff WHERE ff.cik = f.cik) "
+                    "ORDER BY cik",
                     (account,),
                 )
             else:
@@ -212,12 +232,19 @@ class Fondos13F(BDsystem):  # --------------------------------------------------
             cursor.close()
             conn.close()
 
-    def load_fund_filings_all(self) -> list:
-        """Retorna lista de {filename, cik, filing_date} para todos los filings en BD."""
+    def load_fund_filings_all(self, processed: int = None) -> list:
+        """Retorna lista de {filename, cik, filing_date} de los filings en BD, del mas viejo al mas nuevo.
+        processed filtra por estado (0 en cola, 1 cargado, 2 no cargable); None trae todos."""
         conn = self._conectar(tabla="select.market")
         cursor = conn.cursor()
         try:
-            cursor.execute("SELECT filename, cik, filing_date FROM fund_filings")
+            if processed is None:
+                cursor.execute("SELECT filename, cik, filing_date FROM fund_filings ORDER BY filing_date ASC")
+            else:
+                cursor.execute(
+                    "SELECT filename, cik, filing_date FROM fund_filings WHERE processed = %s ORDER BY filing_date ASC",
+                    (processed,),
+                )
             return [
                 {"filename": filename, "cik": cik, "filing_date": str(filing_date)}
                 for filename, cik, filing_date in cursor.fetchall()
@@ -337,44 +364,98 @@ class Fondos13F(BDsystem):  # --------------------------------------------------
             conn.close()
 
     def load_fund_holdings_stats(self) -> dict:
-        """Retorna {symbol: {fh_count, fh_total_value, fh_buy_ratio, fh_sell_ratio,
-        fh_call_count, fh_put_count, fh_call_shares, fh_put_shares}} con el último
-        filing por fondo y tipo de posición.
-        fh_count/buy_ratio/sell_ratio: solo posiciones directas (option_type='STK').
-        fh_call_count/fh_put_count: fondos únicos con opciones.
-        fh_call_shares/fh_put_shares: acciones totales en posiciones CALL/PUT."""
+        """Retorna {symbol: {fh_count, fh_total_value, fh_buy_ratio, fh_sell_ratio, fh_call_count, fh_put_count,
+        fh_call_shares, fh_put_shares, new_entrants, full_exits, delta_call_shares, delta_put_shares}}.
+
+        Cuenta solo los fondos cuyo ultimo 13F cargado es del periodo vigente (`_ventanas_13f`) y trae el simbolo.
+        El 13F nunca informa una posicion en cero: el fondo que presento sin el simbolo salio. Cada fondo se compara
+        contra su 13F anterior, si es del periodo previo; si no, no hay contra que comparar. Es la regla corregida
+        de `historia_13f` (`edgar_13f.py`), con el periodo del plazo de presentacion en vez del trimestre calendario:
+        - fh_count: fondos con el simbolo en su ultimo 13F (acciones directas, option_type='STK').
+        - new_entrants: lo tienen y su 13F anterior no. full_exits: lo tenian y su ultimo 13F no.
+        - fh_buy_ratio = (nuevos + suben) / base y fh_sell_ratio = (bajan + salen) / base, con base = nuevos +
+          suben + mantienen + bajan + salen: el fondo sin 13F anterior cuenta en fh_count y no en la base.
+          Tampoco entra si el simbolo no tiene filas hasta la fecha de ese 13F anterior: un cusip aprendido tarde
+          no tiene historia, y su ausencia no es una compra (RIO leia 100% de compras).
+        - fh_call_count/fh_put_count y fh_call_shares/fh_put_shares: las opciones de esos mismos ultimos 13F.
+        La presencia de un 13F se mide en `fund_holdings`, como en `load_historia_13f`.
+        Hasta el 2026-12-22 contaba la ultima fila de cada fondo sin limite de antiguedad: CIG tenia 250 fondos,
+        50 de ellos ya salidos o sin 13F desde enero (WhaleWisdom: 210)."""
         conn = self._conectar(tabla="select.market")
         cursor = conn.cursor()
         try:
-            # Query principal — snapshot del último filing por fondo (igual que antes, probado y rápido)
-            cursor.execute("""
-                SELECT fh.symbol,
-                    COUNT(DISTINCT CASE WHEN fh.option_type = 'STK' THEN fh.fund_id END) AS fh_count,
-                    SUM(CASE WHEN fh.option_type = 'STK' THEN fh.value ELSE 0 END) AS fh_total_value,
-                    SUM(CASE WHEN fh.option_type = 'STK' AND fh.operation IN ('NEW','BUY') THEN 1 ELSE 0 END)
-                        / NULLIF(SUM(CASE WHEN fh.option_type = 'STK' THEN 1 ELSE 0 END), 0) AS fh_buy_ratio,
-                    SUM(CASE WHEN fh.option_type = 'STK' AND fh.operation = 'SELL' THEN 1 ELSE 0 END)
-                        / NULLIF(SUM(CASE WHEN fh.option_type = 'STK' THEN 1 ELSE 0 END), 0) AS fh_sell_ratio,
-                    COUNT(DISTINCT CASE WHEN fh.option_type = 'CALL' THEN fh.fund_id END) AS fh_call_count,
-                    COUNT(DISTINCT CASE WHEN fh.option_type = 'PUT'  THEN fh.fund_id END) AS fh_put_count,
-                    SUM(CASE WHEN fh.option_type = 'CALL' THEN fh.shares ELSE 0 END) AS fh_call_shares,
-                    SUM(CASE WHEN fh.option_type = 'PUT'  THEN fh.shares ELSE 0 END) AS fh_put_shares,
-                    COUNT(DISTINCT CASE WHEN fh.option_type = 'STK' AND fh.operation = 'NEW'
-                        THEN fh.fund_id END) AS new_entrants,
-                    COUNT(DISTINCT CASE WHEN fh.option_type = 'STK' AND fh.operation = 'SELL'
-                        AND fh.shares = 0 THEN fh.fund_id END) AS full_exits
-                FROM fund_holdings fh
-                INNER JOIN (
-                    SELECT fund_id, symbol, option_type AS opt_grp,
-                        MAX(report_date) AS max_date
-                    FROM fund_holdings
-                    GROUP BY fund_id, symbol, option_type
-                ) latest ON fh.fund_id = latest.fund_id
-                    AND fh.symbol = latest.symbol
-                    AND fh.option_type = latest.opt_grp
-                    AND fh.report_date = latest.max_date
-                GROUP BY fh.symbol
-            """)
+            corte, previo = _ventanas_13f(date.today())
+            cursor.execute(
+                """
+                WITH filings AS (
+                    SELECT fund_id, report_date AS ult,
+                        LAG(report_date) OVER (PARTITION BY fund_id ORDER BY report_date) AS ant,
+                        ROW_NUMBER() OVER (PARTITION BY fund_id ORDER BY report_date DESC) AS rn
+                    FROM (SELECT DISTINCT fund_id, report_date FROM fund_holdings) p
+                ),
+                vigentes AS (
+                    SELECT fund_id, ult, CASE WHEN ant >= %(previo)s THEN ant END AS ant
+                    FROM filings WHERE rn = 1 AND ult >= %(corte)s
+                ),
+                ahora AS (
+                    SELECT fh.fund_id, fh.symbol, fh.option_type, SUM(fh.shares) AS shares,
+                        SUM(fh.value) AS value, v.ant
+                    FROM fund_holdings fh
+                    JOIN vigentes v ON v.fund_id = fh.fund_id AND fh.report_date = v.ult
+                    GROUP BY fh.fund_id, fh.symbol, fh.option_type, v.ant
+                ),
+                antes AS (
+                    SELECT fh.fund_id, fh.symbol, SUM(fh.shares) AS shares
+                    FROM fund_holdings fh
+                    JOIN vigentes v ON v.fund_id = fh.fund_id AND fh.report_date = v.ant
+                    WHERE fh.option_type = 'STK'
+                    GROUP BY fh.fund_id, fh.symbol
+                ),
+                desde AS (
+                    SELECT symbol, MIN(report_date) AS primera
+                    FROM fund_holdings WHERE option_type = 'STK' GROUP BY symbol
+                ),
+                mov AS (
+                    SELECT a.symbol,
+                        CASE WHEN p.shares IS NULL THEN IF(a.ant IS NULL OR d.primera > a.ant, 'SIN_ANT', 'NUEVO')
+                            WHEN a.shares > p.shares THEN 'SUBE' WHEN a.shares < p.shares THEN 'BAJA'
+                            ELSE 'MANTIENE' END AS movimiento
+                    FROM ahora a LEFT JOIN antes p ON p.fund_id = a.fund_id AND p.symbol = a.symbol
+                    JOIN desde d ON d.symbol = a.symbol
+                    WHERE a.option_type = 'STK'
+                    UNION ALL
+                    SELECT p.symbol, 'SALE'
+                    FROM antes p
+                    LEFT JOIN ahora a ON a.fund_id = p.fund_id AND a.symbol = p.symbol AND a.option_type = 'STK'
+                    WHERE a.fund_id IS NULL
+                ),
+                tenencia AS (
+                    SELECT symbol,
+                        SUM(option_type = 'STK') AS fh_count,
+                        SUM(CASE WHEN option_type = 'STK' THEN value ELSE 0 END) AS fh_total_value,
+                        SUM(option_type = 'CALL') AS fh_call_count,
+                        SUM(option_type = 'PUT') AS fh_put_count,
+                        SUM(CASE WHEN option_type = 'CALL' THEN shares ELSE 0 END) AS fh_call_shares,
+                        SUM(CASE WHEN option_type = 'PUT' THEN shares ELSE 0 END) AS fh_put_shares
+                    FROM ahora GROUP BY symbol
+                ),
+                movimientos AS (
+                    SELECT symbol,
+                        SUM(movimiento = 'NUEVO') AS nuevos,
+                        SUM(movimiento IN ('NUEVO', 'SUBE')) AS compran,
+                        SUM(movimiento IN ('BAJA', 'SALE')) AS venden,
+                        SUM(movimiento = 'SALE') AS salen,
+                        SUM(movimiento <> 'SIN_ANT') AS base
+                    FROM mov GROUP BY symbol
+                )
+                SELECT t.symbol, t.fh_count, t.fh_total_value,
+                    m.compran / NULLIF(m.base, 0), m.venden / NULLIF(m.base, 0),
+                    t.fh_call_count, t.fh_put_count, t.fh_call_shares, t.fh_put_shares, m.nuevos, m.salen
+                FROM tenencia t LEFT JOIN movimientos m ON m.symbol = t.symbol
+                WHERE t.fh_count > 0
+            """,
+                {"corte": corte, "previo": previo},
+            )
             result = {}
             for row in cursor.fetchall():
                 (
@@ -404,49 +485,6 @@ class Fondos13F(BDsystem):  # --------------------------------------------------
                     "delta_call_shares": None,
                     "delta_put_shares": None,
                 }
-
-            # Query full_exits — fondos en Q_anterior que NO aparecen en Q_actual
-            # Ventanas calculadas dinámicamente según el calendario 13F (45 días post-quarter end)
-            today = datetime.today()
-            m, y = today.month, today.year
-            if m <= 5:  # Ene-May: Q4 en curso (Dec quarter)
-                q_act_start = datetime(y, 1, 1).date()
-                q_ant_start = datetime(y - 1, 8, 1).date()
-                q_ant_end = datetime(y - 1, 12, 31).date()
-            elif m <= 8:  # Jun-Ago: Q1 en curso (Mar quarter)
-                q_act_start = datetime(y, 4, 1).date()
-                q_ant_start = datetime(y - 1, 11, 1).date()
-                q_ant_end = datetime(y, 3, 31).date()
-            elif m <= 11:  # Sep-Nov: Q2 en curso (Jun quarter)
-                q_act_start = datetime(y, 7, 1).date()
-                q_ant_start = datetime(y, 2, 1).date()
-                q_ant_end = datetime(y, 6, 30).date()
-            else:  # Dic: Q3 en curso (Sep quarter)
-                q_act_start = datetime(y, 10, 1).date()
-                q_ant_start = datetime(y, 5, 1).date()
-                q_ant_end = datetime(y, 9, 30).date()
-
-            cursor.execute(
-                """
-                SELECT fh_q3.symbol, COUNT(DISTINCT fh_q3.fund_id) AS full_exits
-                FROM (
-                    SELECT DISTINCT fund_id, symbol FROM fund_holdings
-                    WHERE option_type = 'STK'
-                      AND report_date BETWEEN %s AND %s
-                ) fh_q3
-                LEFT JOIN (
-                    SELECT DISTINCT fund_id, symbol FROM fund_holdings
-                    WHERE option_type = 'STK' AND report_date >= %s
-                ) fh_q4 ON fh_q3.fund_id = fh_q4.fund_id AND fh_q3.symbol = fh_q4.symbol
-                WHERE fh_q4.fund_id IS NULL
-                GROUP BY fh_q3.symbol
-            """,
-                (q_ant_start, q_ant_end, q_act_start),
-            )
-            for row in cursor.fetchall():
-                sym, full_exits_val = row
-                if sym in result:
-                    result[sym]["full_exits"] = int(full_exits_val) if full_exits_val else 0
 
             # Query delta CALL/PUT — Q actual vs Q anterior por símbolo (solo símbolos con 2 trimestres)
             cursor.execute("""
