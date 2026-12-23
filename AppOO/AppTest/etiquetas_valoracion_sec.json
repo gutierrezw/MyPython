@@ -407,7 +407,7 @@
       }
     },
     "XIFR": {
-      "motivo": "El 10-Q no declara la amortización con la etiqueta del 10-K (Depreciation: 544 M en 2025): lo acumulado del ejercicio va con OtherDepreciationAndAmortization (2026: 429 M contra 419 M en 2025), que en el anual 2025 da 564 M porque suma otras amortizaciones. Va después de la del anual; los 12 meses van enteros con esta (2026: 574 M). Las discontinuadas de la etiqueta común son el total, con los minoritarios (2023: 450 M), y el resultado neto es el de la controlante: van con la de la controlante, NetIncomeLossFromDiscontinuedOperationsAvailableToCommonShareholdersBasic (2023: 169 M). Los 10-Q declaran solo el total, así que los 12 meses van enteros con el total",
+      "motivo": "El 10-Q no declara la amortización con la etiqueta del 10-K (Depreciation: 544 M en 2025): lo acumulado del ejercicio va con OtherDepreciationAndAmortization (2026: 429 M contra 419 M en 2025), que en el anual 2025 da 564 M porque suma otras amortizaciones. Va después de la del anual; los 12 meses van enteros con esta (2026: 574 M). Las discontinuadas de la etiqueta común son el total, con los minoritarios (2023: 450 M), y el resultado neto es el de la controlante: van con la de la controlante, NetIncomeLossFromDiscontinuedOperationsAvailableToCommonShareholdersBasic (2023: 169 M). Los 10-Q declaran solo el total, así que los 12 meses van enteros con el total. Es una sociedad en comandita: lo que paga a los tenedores de unidades es LimitedPartnersCapitalAccountDistributionAmount, del estado de patrimonio (2023: 309 M). La línea del flujo de caja (PaymentsOfCapitalDistribution, Partner distributions: 741 M) suma lo que se paga a NEE por sus unidades de la operadora, que en el consolidado son minoritarios. Suspendió las distribuciones en 2025: desde ese ejercicio no hay hecho y los dividendos quedan vacíos, como en quien no paga",
       "campos": {
         "da": [
           {"requeridos": [["us-gaap:DepreciationDepletionAndAmortization", "us-gaap:DepreciationAmortizationAndAccretionNet",
@@ -416,7 +416,8 @@
         ],
         "discontinuadas": [
           {"requeridos": [["us-gaap:NetIncomeLossFromDiscontinuedOperationsAvailableToCommonShareholdersBasic"]]}
-        ]
+        ],
+        "dividendos": [{"requeridos": [["us-gaap:LimitedPartnersCapitalAccountDistributionAmount"]]}]
       }
     },
     "SMR": {
