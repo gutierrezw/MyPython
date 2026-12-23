@@ -467,6 +467,15 @@
                    "opcionales": [["us-gaap:LongTermNotesPayable#CreditFacilityAxis"],
                                   ["ext:AssetBackedDebtNet", "ext:AssetBackedDebtNet#CreditFacilityAxis"]]}]
       }
+    },
+    "CCI": {
+      "motivo": "Las discontinuadas de la venta de fibra y small cells van en dos líneas: IncomeLossFromDiscontinuedOperationsNetOfTaxAttributableToReportingEntity es solo el resultado operativo del negocio vendido (916 en 2025, 350 de enero a septiembre de 2026) y la pérdida por la venta va aparte (-1.575 y -625). El total (-659 en 2025) está en una etiqueta propia que companyfacts no trae. Con las dos, el resultado neto menos las discontinuadas es el de operaciones continuas que declara: 1.103 en 2025",
+      "campos": {
+        "discontinuadas": [{
+          "requeridos": [["us-gaap:IncomeLossFromDiscontinuedOperationsNetOfTaxAttributableToReportingEntity",
+                          "us-gaap:IncomeLossFromDiscontinuedOperationsNetOfTax"]],
+          "opcionales": [["us-gaap:DiscontinuedOperationGainLossOnDisposalOfDiscontinuedOperationNetOfTax"]]}]
+      }
     }
   },
   "revisados": {
@@ -495,6 +504,10 @@
     "WKHS": {
       "ruta:deuda": {"ejercicios": ["2016", "2017", "2023", "2024"],
                      "motivo": "2016: NotesPayable (13,5 M) es de una nota, no del balance, cuyo pasivo corriente es 4,3 M; 2017: la suma por instrumento cuenta dos veces el pagaré de 5,75 M (LongTermNotesPayable y SeniorNotesCurrent del 10-K 2018); 2023 y 2024: DebtCurrent (76,3 y 68,4 M) es la deuda de Motiv, del 10-K 2025"}
+    },
+    "CCI": {
+      "ruta:discontinuadas": {"ejercicios": ["2025", "2026"],
+                              "motivo": "la otra ruta es solo el resultado operativo del negocio vendido, sin la pérdida por la venta: 916 contra -659 en 2025 y 629 contra -258 en los 12 meses a septiembre de 2026"}
     }
   }
 }
