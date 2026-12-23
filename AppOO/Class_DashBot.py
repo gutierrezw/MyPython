@@ -808,21 +808,24 @@ class ClassAgenteIA:
                         "avgcost_post": round(float(b.get("avgCost post", 0)), 2),
                     }
                 )
-            if "sell" in data:
-                s = data["sell"]
-                profit = float(s.get("profit", 0))
-                if profit > 0:
-                    costo_cum = float(s.get("costoCum", 0))
-                    oport_sell.append(
-                        {
-                            "symbol": sym,
-                            "profit": round(profit, 2),
-                            "roi": round(float(s.get("roi", 0)) * 100, 2),
-                            "qty": round(float(s.get("cantidad sell", 0)), 4),
-                            "lotes": int(s.get("cantidad lotes", 0)),
-                            "importe_total": round(costo_cum + profit, 2),
-                        }
-                    )
+
+        # mismas ventas y mismo piso que el CSV de oportunidades: gains_oportunidades de cada vehículo, en USD.
+        # La ganancia y el importe del libro van divididos por el factor, así que en FCI dejan de llegar en pesos
+        for s in DataHub.get_info_symbols_gain() or []:
+            if not DataHub.supera_piso_venta(s["profit"], s):
+                continue
+            factor = float(s.get("factor") or 1)
+            profit = float(s["profit"])
+            oport_sell.append(
+                {
+                    "symbol": s["symbol"],
+                    "profit": round(profit / factor, 2),
+                    "roi": round(float(s.get("roi", 0)) * 100, 2),
+                    "qty": round(float(s.get("cantidad sell", 0)), 4),
+                    "lotes": int(s.get("cantidad lotes", 0)),
+                    "importe_total": round((float(s.get("costoCum", 0)) + profit) / factor, 2),
+                }
+            )
 
         oport_buy.sort(key=lambda x: x["gain_inversion"])
         oport_sell.sort(key=lambda x: -x["profit"])

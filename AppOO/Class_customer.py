@@ -215,6 +215,9 @@ class DataHub:
     # vehículos que operan 24x7 — el resto sigue calendario de días hábiles
     MERCADO_24X7 = ("Crypto", "BotCrypto")
 
+    # cuenta de las compras de USDT con pesos (P2P) — de ahí sale el cambio de hoy del peso
+    ACCOUNT_FIAT = "ARS-0001"
+
     # Buy
     MinGananciaPrecio = envs_config.get("MinGananciaPrecio") or 0.05  # 5% mínimo de ganancia precio
     MinScoreBuy = envs_config.get("MinScoreBuy") or 0.5  # Score mínimo para Buy
@@ -585,6 +588,27 @@ class DataHub:
             "min_roi": float(cfg.get("min_roi", DataHub.MaxRoi)),
         }
 
+    # piso de venta de la rutina de oportunidades — gains_oportunidades del vehículo, en USD
+    def supera_piso_venta(profit, item) -> bool:
+        """La ganancia viene en la divisa del libro (en FCI, pesos) y el piso está en USD: se divide por el factor.
+
+        Mismo criterio que oportunidad_gain_capital(). Lo usan el CSV de ventas y el contexto de Agente_ClaudeIA.
+        """
+        min_gan = DataHub.gains_config(item.get("vehiculo", "Stock"), "gains_oportunidades")["min_ganancia"]
+        return float(profit) / float(item.get("factor") or 1) >= min_gan
+
+    # cambio de hoy del peso — la compra de USDT con pesos más reciente, la misma fuente que get_tasa_cambio_USDT()
+    def tasa_usdt_ars() -> float:
+        """Pesos por USD de la última compra de USDT de la cuenta fiat. 0 si no se puede leer."""
+        try:
+            book, ix = DataHub.RepositorioOportunidades.select_booktrading(
+                accion="tasa_cambio", account=DataHub.ACCOUNT_FIAT, idivisa="USD", symbol="USDT"
+            )
+            return float(book[0][ix.index("preciotrans")]) if book else 0.0
+        except Exception as e:
+            print(f"tasa_usdt_ars(): {e}")
+            return 0.0
+
     # deuda real por vehículo — margen de IB y préstamo de Binance
     def deuda_real() -> dict:
         """{"Stock": margen IB, "Crypto": préstamo Binance}, en USD.
@@ -639,12 +663,7 @@ class DataHub:
                     for item in sells:
                         # pre-filtro barato: si el símbolo entero no llega al piso, ninguna
                         # de sus clases puede llegar. El filtro real va por clase, más abajo
-                        _cfg = DataHub.gains_config(item.get("vehiculo", "Stock"), "gains_oportunidades")
-                        min_gan = _cfg["min_ganancia"]
-                        # el piso esta en USD y el profit viene en la divisa del libro: en FCI son pesos.
-                        # Mismo criterio que oportunidad_gain_capital(), que divide por el factor de cambio
-                        factor = float(item.get("factor") or 1)
-                        if (item["profit"] / factor) < min_gan:
+                        if not DataHub.supera_piso_venta(item["profit"], item):
                             continue
 
                         ventas = DataHub.maximiza_sell_lotes(
@@ -662,7 +681,7 @@ class DataHub:
 
                             # el piso se valida sobre la CLASE: es la orden que se ejecuta y
                             # la que paga comisión. Sobre el símbolo dejaba pasar clases chicas
-                            if (venta["profit"] / factor) < min_gan:
+                            if not DataHub.supera_piso_venta(venta["profit"], item):
                                 continue
 
                             datos_tec = json.dumps(item.get("datos_tecnicos", {}))
@@ -841,8 +860,8 @@ class DataHub:
             print("[get_info_symbols_gain()]: {}".format(e))
 
     # recorre booktrading() para mostrar lotes  del symbol
-    def get_lotesGainLost(opcion=None, account=None, symbol=None, divisa="USD", last=0):
-        def lotesGain(book=None, ix=None, last=0):
+    def get_lotesGainLost(opcion=None, account=None, symbol=None, divisa="USD", last=0, tc=None):
+        def lotesGain(book=None, ix=None, last=0, tc=0):
             try:
                 l_gain = []
                 # enumera book, hace primera lectura e inicializa variables
@@ -868,6 +887,9 @@ class DataHub:
                         sell_qty = recd[ix.index("sell")] if "sell" in ix else 0
                         effective_cant = cant - sell_qty
                         cost = prec * effective_cant + recd[ix.index("tarifacomision")]
+                        # lote en pesos: el costo pasa a pesos de hoy con el cambio de su compra
+                        if tc and factor:
+                            cost *= tc / factor
                         fechahora = recd[ix.index("fechahora")]
 
                         x_costo += cost
@@ -907,7 +929,7 @@ class DataHub:
                 print(f"lotesGain: {e}")
                 traceback.print_exc()
 
-        def lotesGainLost(book=None, ix=None, last=0):
+        def lotesGainLost(book=None, ix=None, last=0, tc=0):
             try:
                 pbook = enumerate(book)
                 eof_pbook, recd = next(pbook, (None, None))
@@ -934,6 +956,9 @@ class DataHub:
                         sell_qty = recd[ix.index("sell")] if "sell" in ix else 0
                         effective_cant = cant - sell_qty
                         cost = prec * effective_cant + recd[ix.index("tarifacomision")]
+                        # mismo costo en pesos de hoy que lotesGain()
+                        if tc and factor:
+                            cost *= tc / factor
                         fechahora = recd[ix.index("fechahora")]
 
                         x_costo += cost
@@ -1017,11 +1042,16 @@ class DataHub:
             # Elimina registros con 'codigo' == 'C' del book
             book = [row for row in book if row[ix.index("codigo")] != "C"]
 
+            # FCI: el lote se compró en pesos a su cambio (booktrading.factor_cambio) y se vende al de hoy. Con el
+            # costo en pesos de hoy, la ganancia / el cambio de hoy es la ganancia real en USD
+            if divisa == "ARS" and tc is None:
+                tc = DataHub.tasa_usdt_ars()
+
             if book:
                 if opcion == "gain":
-                    return lotesGain(book, ix, last)
+                    return lotesGain(book, ix, last, tc)
                 elif opcion == "ambos":
-                    return lotesGainLost(book, ix, last)
+                    return lotesGainLost(book, ix, last, tc)
             if opcion == "ambos":
                 return {"book": ([], []), "profit": 0, "gain lotes": 0, "total lotes": 0, "cantidad": 0}, [], []
             return []
@@ -3615,8 +3645,11 @@ class TickerInfo(MyOrders):
                 profit, costCum, lotes, sell, datos = 0.0, 0.0, 0.0, 0.0, {}
 
                 last = position["mrkprice"]
+                # en pesos (FCI) el factor de la venta es el cambio de hoy, el mismo con que get_lotesGainLost()
+                # lleva el costo de cada lote a pesos de hoy: profit / factor es la ganancia real en USD
+                tc = DataHub.tasa_usdt_ars() if divisa == "ARS" else 0.0
                 l_gain = DataHub.get_lotesGainLost(
-                    opcion="gain", account=account or self.account, symbol=symbol, divisa=divisa, last=last
+                    opcion="gain", account=account or self.account, symbol=symbol, divisa=divisa, last=last, tc=tc
                 )
 
                 if l_gain:
@@ -3666,7 +3699,7 @@ class TickerInfo(MyOrders):
                             "position": position["position"],
                             "disponible": disponible,
                             "divisa": position["divisa"],
-                            "factor": position["factor_cambio"],
+                            "factor": tc or position["factor_cambio"],
                             "objetivo": position.get("objetivo", 0),
                             "account": account or self.account,
                             "list_gain": l_gain,
