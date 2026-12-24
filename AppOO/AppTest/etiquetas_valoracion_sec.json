@@ -168,7 +168,9 @@
        "requeridos": [["us-gaap:PaymentsToDevelopRealEstateAssets"]]}
     ],
     "dividendos": [
-      {"requeridos": [["us-gaap:PaymentsOfDividendsCommonStock", "us-gaap:PaymentsOfDividends",
+      {"motivo": "PaymentsOfOrdinaryDividends es la misma línea del flujo de caja con otra etiqueta: MPT (dividends paid, 321,1 M en 2024). Va detrás de las otras: solo la lee quien no informa ninguna de ellas",
+       "requeridos": [["us-gaap:PaymentsOfDividendsCommonStock", "us-gaap:PaymentsOfDividends",
+                       "us-gaap:PaymentsOfOrdinaryDividends",
                        "ifrs-full:DividendsPaidToEquityHoldersOfParentClassifiedAsFinancingActivities",
                        "ifrs-full:DividendsPaidClassifiedAsFinancingActivities"]]}
     ],
