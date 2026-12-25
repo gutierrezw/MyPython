@@ -155,6 +155,8 @@ PASIVO = {"us-gaap:Liabilities", "us-gaap:LiabilitiesCurrent", "us-gaap:Liabilit
 PATRIMONIO = re.compile(r"Equity|NoncontrollingInterest|MinorityInterest|TemporaryEquity", re.I)
 NO_LINEA_DEUDA = re.compile(r"OtherThan|OtherThen|UnamortizedDiscount|IssuanceCost|Participative", re.I)
 MATERIAL_NOSUMA = 0.01
+# Una suma del linkbase de cálculo cierra si lo que sobra no pasa el 1% del mayor de sus miembros
+TOL_SUMA = 0.01
 XLINK = "{http://www.w3.org/1999/xlink}"
 
 
@@ -509,7 +511,7 @@ def _guardar(filas, cartera):
 
 def _anuales(sub, n, refrescar):
     """Los últimos n anuales presentados, uno por ejercicio (el primero que se presentó), del más nuevo al más viejo.
-    Cada uno lleva el sic de la empresa: "" es sin código, None que submissions no lo trae."""
+    Cada uno lleva el cik y el sic de la empresa: "" es sin código, None que submissions no lo trae."""
     anuales = _filings_de(sub["filings"]["recent"], ANUALES)
     for archivo in sub["filings"].get("files", []):
         if len({a["fin"] for a in anuales}) >= n:
@@ -519,7 +521,8 @@ def _anuales(sub, n, refrescar):
     por_fin = {}
     for anual in sorted(anuales, key=lambda a: a["presentado"]):
         por_fin.setdefault(anual["fin"], anual)
-    return [dict(a, sic=sub.get("sic")) for a in sorted(por_fin.values(), key=lambda a: a["fin"], reverse=True)[:n]]
+    return [dict(a, cik=int(sub["cik"]), sic=sub.get("sic"))
+            for a in sorted(por_fin.values(), key=lambda a: a["fin"], reverse=True)[:n]]
 
 
 def _trimestre(sub, anuales):
@@ -754,7 +757,7 @@ def _deuda_no_sumada(fila, cik, anual, idx):
     convertibles van en su propia línea, fuera de LongTermDebt). El balance es el rol de cálculo con el pasivo como
     padre, y cada línea vale lo que declara el anual mismo; la etiqueta propia de la empresa, del XBRL del anual."""
     ruta = _calculo_xbrl(cik, anual["accn"])
-    roles = _roles_pasivo(ET.parse(ruta).getroot()) if ruta else {}
+    roles = {r: a for r, a in _roles_calculo(ruta).items() if (RAICES_BALANCE | PASIVO) & set(a)} if ruta else {}
     if not roles:
         return
     rol = max(roles, key=lambda r: (bool(re.search(r"Balance|Position|Condition", r, re.I))
@@ -775,10 +778,10 @@ def _deuda_no_sumada(fila, cik, anual, idx):
         _marcar(fila, "nosuma:deuda", f"{_tv(leida)} (balance {_tv(balance)}: {lineas})")
 
 
-def _roles_pasivo(raiz):
-    """{rol: {padre: [(hijo, peso)]}} de los roles de cálculo del linkbase que tienen el pasivo como padre."""
+def _roles_calculo(ruta):
+    """{rol: {padre: [(hijo, peso)]}} de los roles de cálculo del linkbase."""
     roles = {}
-    for link in raiz.iter():
+    for link in ET.parse(ruta).getroot().iter():
         if not isinstance(link.tag, str) or not link.tag.endswith("calculationLink"):
             continue
         locs = {loc.get(XLINK + "label"): _concepto(loc.get(XLINK + "href"))
@@ -789,7 +792,7 @@ def _roles_pasivo(raiz):
                 padre, hijo = locs.get(arco.get(XLINK + "from")), locs.get(arco.get(XLINK + "to"))
                 if padre and hijo:
                     arbol.setdefault(padre, []).append((hijo, float(arco.get("weight", "1"))))
-    return {r: a for r, a in roles.items() if (RAICES_BALANCE | PASIVO) & set(a)}
+    return roles
 
 
 def _lineas_deuda(arbol):
@@ -847,13 +850,58 @@ def _hecho(idx, tag, anual, original):
     no_propio, _, unidad, h = min(candidatos, key=lambda c: (c[0], c[1]))
     val = float(h["val"])
     if not no_propio and val and not por_accn:
-        # Un filing posterior con el mismo valor y el signo contrario corrige un error de etiquetado, no reexpresa:
-        # el 20-F 2021 de CIG etiquetó el resultado en -3.751 y los tres siguientes lo declaran +3.751.
-        for u, x in idx.get(tag, ()):
-            if u == unidad and x["accn"] != h["accn"] and _mismo_periodo(x, anual) \
-                    and float(x["val"]) == -val:
+        # Un filing posterior que repite el valor con el signo contrario dice que uno de los dos etiquetó mal. Lo
+        # decide la suma que la empresa declara en el linkbase de cálculo; si ninguna cierra, el último que lo repite.
+        # Contar filings no sirve: el 20-F 2021 de CIG etiquetó el impuesto en -946 y el de 2023 lo repite así, y el
+        # 20-F 2025 de TIMB invierte el resultado antes de impuestos de 2022, que el de 2024 repite bien. Uno con otro
+        # valor reexpresa y no opina: los gastos de CIG 2021 son 1.205 en el 20-F 2023
+        posteriores = sorted((x for u, x in idx.get(tag, ()) if u == unidad and x["accn"] != h["accn"]
+                              and x.get("filed", "") > h.get("filed", "") and abs(float(x["val"])) == abs(val)
+                              and _mismo_periodo(x, anual)), key=lambda x: x.get("filed", ""))
+        if any(float(x["val"]) == -val for x in posteriores):
+            elegido = _por_suma(idx, tag, anual, unidad, abs(val), [h["accn"]] + [x["accn"] for x in posteriores])
+            if elegido is None:
+                elegido = float(posteriores[-1]["val"])
+            if elegido != val:
                 return -val, unidad, "api-post"
     return val, unidad, "api-post" if no_propio else h.get("origen", "api")
+
+
+def _por_suma(idx, tag, anual, unidad, valor, accns):
+    """El signo de valor que cierra las sumas del linkbase de cálculo de los filings accns en que entra tag, con valor
+    y signo; None si ninguna decide o si no coinciden. Cada miembro vale lo que declara el anual mismo o, si no lo
+    declara, el primer filing que lo hace; un miembro sin dato no suma, como en XBRL, pero el padre tiene que estar.
+    Una suma decide si cierra con un solo signo, con TOL_SUMA del mayor de sus miembros, y no la decide un miembro
+    que algún filing repite con el signo contrario."""
+    decididos = set()
+    for accn in dict.fromkeys(accns):
+        ruta = _calculo_xbrl(anual["cik"], accn)
+        if not ruta:
+            continue
+        for arbol in _roles_calculo(ruta).values():
+            for padre, hijos in arbol.items():
+                pesos = {padre: 1.0}
+                for hijo, peso in hijos:
+                    pesos[hijo] = pesos.get(hijo, 0.0) - peso
+                if tag not in pesos:
+                    continue
+                otros = {m: _declarados(idx, m, anual, unidad) for m in pesos if m != tag}
+                if any(v and v[0] and -v[0] in v for v in otros.values()) or (padre != tag and not otros[padre]):
+                    continue
+                presentes = {m: v[0] for m, v in otros.items() if v}
+                resto = sum(pesos[m] * x for m, x in presentes.items())
+                tolerancia = TOL_SUMA * max([abs(x) for x in presentes.values()] + [valor])
+                cierran = [s for s in (1, -1) if abs(resto + pesos[tag] * s * valor) <= tolerancia]
+                if len(cierran) == 1:
+                    decididos.add(cierran[0] * valor)
+    return decididos.pop() if len(decididos) == 1 else None
+
+
+def _declarados(idx, tag, anual, unidad):
+    """Los valores de tag en el período, el del anual mismo primero y los demás por fecha de presentación."""
+    hechos = sorted(((x["accn"] != anual["accn"], x.get("filed", "")), float(x["val"]))
+                    for u, x in idx.get(tag, ()) if u == unidad and _mismo_periodo(x, anual))
+    return [v for _, v in hechos]
 
 
 def _mismo_periodo(h, periodo):
