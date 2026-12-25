@@ -2593,8 +2593,8 @@ class Screener(tk.Frame):
 
     def _show_historia(self, sym):
         """Historia de un símbolo: el 13F por trimestre (`fund_holdings`) y las fotos semanales de la empresa
-        (`valoracion_historia`). Solo lee. Pone la regla del 13F de hoy al lado de la corregida para medirla antes
-        de cambiar ningún cálculo (plan de la regla del 13F, `state-13f.md`)."""
+        (`valoracion_historia`). Solo lee. El gráfico pone Buy% y Sell% de los últimos trimestres contra la cantidad
+        de fondos, para ver de un vistazo si el símbolo gana o pierde interés institucional."""
         def _flt(val):
             try:
                 return float(val)
@@ -2660,6 +2660,11 @@ class Screener(tk.Frame):
                     ),
                     tag=d["movimiento"],
                 )
+            x_sel = x_por_trimestre.get(q["trimestre"])
+            marca.set_visible(x_sel is not None)
+            if x_sel is not None:
+                marca.set_xdata([x_sel, x_sel])
+            canvas_q.draw_idle()
 
         _MOV_COLOR = (
             ("Entran", "#00FF88"),
@@ -2670,6 +2675,7 @@ class Screener(tk.Frame):
             ("Sin 13F ant", "#777777"),
             ("Sin 13F", "#777777"),
         )
+        _TRIMESTRES_GRAFICO = 8
         _COLS_EMPRESA = (
             ("fecha", "Fecha", 90, "center", str),
             ("precio", "Precio", 75, "e", "num"),
@@ -2716,7 +2722,7 @@ class Screener(tk.Frame):
         win.protocol("WM_DELETE_WINDOW", _cerrar)
         win.title(f"Historia — {sym}")
         win.configure(bg="black")
-        win.geometry("1200x800+600+150")
+        win.geometry("1400x800+300+150")
 
         tk.Label(
             win,
@@ -2727,7 +2733,7 @@ class Screener(tk.Frame):
         ).pack(pady=(8, 2))
         tk.Label(
             win,
-            text=f"Hoy en market (regla vigente: última fila de cada fondo, de cualquier trimestre):   "
+            text=f"Hoy en market (fondos con 13F del período vigente contra su 13F anterior):   "
             f"13F Inst {_fmt(hoy['fh_count'], 'ent') or '—'}   ·   13F Buy% {_pct(hoy['fh_buy_ratio']) or '—'}"
             f"   ·   13F Sell% {_pct(hoy['fh_sell_ratio']) or '—'}",
             bg="black",
@@ -2743,8 +2749,7 @@ class Screener(tk.Frame):
         ttk.Button(pie, text="Cancel", width=10, command=_cerrar).pack(side=tk.RIGHT, padx=8, pady=2)
         tk.Label(
             win,
-            text="Trimestre = el de presentación del 13F, que informa la tenencia del trimestre anterior.   "
-            "Buy%/Sell% hoy = la operación guardada: (NEW + BUY) / fondos y SELL / fondos.\n"
+            text="Trimestre = el de presentación del 13F, que informa la tenencia del trimestre anterior.\n"
             "Buy%/Sell% corr = (Entran + Suben) y (Bajan + Salen) sobre Entran + Suben + Mantienen + Bajan + Salen.   "
             "Los dos Sin 13F no cuentan: el fondo no tiene 13F cargado en uno de los dos trimestres.",
             bg="black",
@@ -2765,19 +2770,25 @@ class Screener(tk.Frame):
             ("Salen", 60, "e"),
             ("Sin 13F ant", 85, "e"),
             ("Sin 13F", 65, "e"),
-            ("Buy% hoy", 75, "e"),
-            ("Sell% hoy", 75, "e"),
             ("Buy% corr", 75, "e"),
-            ("Sell% corr", 75, "e"),
+            ("Sell% corr", 85, "e"),
         )
         texto_13f = "13F por trimestre (fund_holdings)"
         if not cruda:
             texto_13f += "   ·   no se pudo leer la BD"
         elif not trimestres:
             texto_13f += "   ·   sin filas del 13F para este símbolo"
-        tk.Label(win, text=texto_13f, bg="black", fg="white", font=("Arial", 9, "bold")).pack(anchor="w", padx=10)
-        frame_q = tk.Frame(win, bg="black")
-        frame_q.pack(fill=tk.X, padx=8, pady=(0, 4))
+        # Las dos primeras tablas a la izquierda, con el mismo ancho, y el gráfico a la derecha. Cada tabla queda con
+        # su ancho natural: CustomTreeview estira el marco de la barra vertical y la despega si le sobra ancho
+        cuerpo = tk.Frame(win, bg="black")
+        cuerpo.pack(fill=tk.X, padx=8)
+        izq = tk.Frame(cuerpo, bg="black")
+        izq.pack(side=tk.LEFT, anchor="n")
+        der = tk.Frame(cuerpo, bg="black")
+        der.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(10, 0))
+        tk.Label(izq, text=texto_13f, bg="black", fg="white", font=("Arial", 9, "bold")).pack(anchor="w", padx=2)
+        frame_q = tk.Frame(izq, bg="black")
+        frame_q.pack(anchor="w", pady=(0, 4))
         ct_q = CustomTreeview(
             master=frame_q,
             columns=tuple(c[0] for c in cols_q),
@@ -2799,25 +2810,23 @@ class Screener(tk.Frame):
                     q["Salen"],
                     q["Sin 13F ant"],
                     q["Sin 13F"],
-                    _pct(q["buy_hoy"]),
-                    _pct(q["sell_hoy"]),
                     _pct(q["buy_corr"]),
                     _pct(q["sell_corr"]),
                 )
             )
 
-        lbl_fondos = tk.Label(win, text="", bg="black", fg="white", font=("Arial", 9, "bold"))
-        lbl_fondos.pack(anchor="w", padx=10)
+        lbl_fondos = tk.Label(izq, text="", bg="black", fg="white", font=("Arial", 9, "bold"))
+        lbl_fondos.pack(anchor="w", padx=2)
         cols_f = (
-            ("Fondo", 340, "w"),
+            ("Fondo", 425, "w"),
             ("Movimiento", 100, "center"),
             ("Acc antes", 110, "e"),
             ("Acc ahora", 110, "e"),
             ("Δ Acc", 110, "e"),
             ("Δ%", 80, "e"),
         )
-        frame_f = tk.Frame(win, bg="black")
-        frame_f.pack(fill=tk.X, padx=8, pady=(0, 4))
+        frame_f = tk.Frame(izq, bg="black")
+        frame_f.pack(anchor="w", pady=(0, 4))
         ct_f = CustomTreeview(
             master=frame_f,
             columns=tuple(c[0] for c in cols_f),
@@ -2829,7 +2838,51 @@ class Screener(tk.Frame):
         for mov, color in _MOV_COLOR:
             ct_f.tag_configure(mov, foreground=color)
 
-        texto_emp = f"Empresa por foto semanal (valoracion_historia): {len(fotos)} fotos"
+        # Buy% y Sell% en el eje izquierdo y los fondos en barras en el derecho: las líneas van delante de las barras.
+        # Mismo estilo que los gráficos de Gestión: título y leyenda dentro de la figura, sin marco arriba ni abajo
+        serie = trimestres[:_TRIMESTRES_GRAFICO][::-1]
+        x_por_trimestre = {q["trimestre"]: i for i, q in enumerate(serie)}
+        cchart = self.colors["cchart"]
+        fig_q = Figure(figsize=(4.1, 3.0), dpi=100, layout="constrained")
+        fig_q.set_facecolor(self.colors["bgcolor"])
+        ax_pct = fig_q.add_subplot()
+        ax_fondos = ax_pct.twinx()
+        ax_pct.set_zorder(ax_fondos.get_zorder() + 1)
+        ax_pct.patch.set_visible(False)
+        ax_fondos.patch.set_visible(True)
+        ax_fondos.set_facecolor(cchart["fondo"])
+        eje_x = range(len(serie))
+        ax_fondos.bar(eje_x, [q["fondos"] for q in serie], width=0.5, color=cchart["plot5"], alpha=0.7, label="Fondos")
+        for clave, nombre, color in (("buy_corr", "Buy% corr", cchart["plot11"]),
+                                     ("sell_corr", "Sell% corr", cchart["plot31"])):
+            ax_pct.plot(eje_x, [np.nan if q[clave] is None else q[clave] * 100 for q in serie], color=color,
+                        marker="o", markersize=3, linewidth=1, ls="--", alpha=0.9, label=nombre)
+        ax_pct.set_ylim(0, 100)
+        ax_pct.set_yticks(range(0, 101, 20))
+        ax_pct.set_yticklabels([f"{v}%" for v in range(0, 101, 20)])
+        ax_pct.grid(True, color=cchart["texto"], linewidth=0.1)
+        ax_pct.set_xlim(-0.5, len(serie) - 0.5)
+        ax_pct.set_xticks(list(eje_x))
+        ax_pct.set_xticklabels([q["trimestre"] for q in serie], rotation=30, ha="right")
+        ax_pct.set_ylabel("Buy% / Sell%", fontsize=6, color=cchart["asy"])
+        ax_pct.tick_params(labelsize=6, colors=cchart["asy"])
+        ax_fondos.set_ylabel("Fondos", fontsize=6, color=cchart["plot0"])
+        ax_fondos.tick_params(labelsize=6, colors=cchart["plot0"])
+        for eje in (ax_pct, ax_fondos):
+            eje.spines[["top", "bottom"]].set_visible(False)
+        ax_pct.spines["left"].set_color(cchart["asy"])
+        ax_fondos.spines["right"].set_color(cchart["plot0"])
+        h_pct, l_pct = ax_pct.get_legend_handles_labels()
+        h_fondos, l_fondos = ax_fondos.get_legend_handles_labels()
+        fig_q.legend(h_pct + h_fondos, l_pct + l_fondos, loc="outside upper right", fontsize=5)
+        fig_q.suptitle(f"Buy% y Sell% corr contra fondos\núltimos {len(serie)} trimestres", x=0.03, ha="left",
+                       fontsize="smaller", color=cchart["titulo"])
+        marca = ax_pct.axvline(0, color=cchart["plot0"], linewidth=1, linestyle=":", visible=False)
+        canvas_q = FigureCanvasTkAgg(fig_q, master=der)
+        canvas_q.draw()
+        canvas_q.get_tk_widget().pack(expand=True)
+
+        texto_emp =f"Empresa por foto semanal (valoracion_historia): {len(fotos)} fotos"
         if fotos and all(f.get("inst_top_holder") is None and f.get("analyst_count") is None for f in fotos):
             texto_emp += "   ·   las columnas nuevas se llenan desde la foto del 2026-11-30"
         tk.Label(win, text=texto_emp, bg="black", fg="white", font=("Arial", 9, "bold")).pack(anchor="w", padx=10)

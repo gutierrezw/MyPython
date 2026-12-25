@@ -596,7 +596,7 @@ class Fondos13F(BDsystem):  # --------------------------------------------------
     def load_historia_13f(self, symbol) -> dict:
         """Historia cruda del 13F de un símbolo, sin calcular nada: la arma `historia_13f` (`edgar_13f.py`).
 
-        Devuelve {"filas": [(fund_id, report_date, shares, operation)] de las acciones (STK),
+        Devuelve {"filas": [(fund_id, report_date, shares)] de las acciones (STK),
         "presencia": [(fund_id, report_date)] de cualquier 13F cargado de esos fondos, "nombres": {fund_id: nombre}}.
         La presencia dice si el fondo presentó un 13F ese trimestre aunque no nombre al símbolo: es lo que separa
         una salida de un trimestre sin carga. Se mide en `fund_holdings`, no en `fund_filings`. {} si la BD falla."""
@@ -605,7 +605,7 @@ class Fondos13F(BDsystem):  # --------------------------------------------------
         try:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT fund_id, report_date, shares, operation FROM fund_holdings "
+                "SELECT fund_id, report_date, shares FROM fund_holdings "
                 "WHERE symbol = %s AND option_type = 'STK'",
                 (symbol,),
             )
