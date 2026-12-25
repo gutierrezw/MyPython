@@ -157,6 +157,19 @@ NO_LINEA_DEUDA = re.compile(r"OtherThan|OtherThen|UnamortizedDiscount|IssuanceCo
 MATERIAL_NOSUMA = 0.01
 # Una suma del linkbase de cálculo cierra si lo que sobra no pasa el 1% del mayor de sus miembros
 TOL_SUMA = 0.01
+# Sumas que valen aunque el linkbase no las declare: el resultado de operaciones continuas es el antes de impuestos
+# menos el impuesto. CIG no la declara, y su impuesto de 2020 quedaba invertido. Deciden solo con todos sus miembros
+IDENTIDADES = [(continuas, [(antes, 1.0), (impuesto, -1.0)]) for continuas, antes, impuesto in (
+    ("ifrs-full:ProfitLossFromContinuingOperations", "ifrs-full:ProfitLossBeforeTax",
+     "ifrs-full:IncomeTaxExpenseContinuingOperations"),
+    ("us-gaap:IncomeLossFromContinuingOperations",
+     "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+     "us-gaap:IncomeTaxExpenseBenefit"),
+    ("us-gaap:IncomeLossFromContinuingOperations",
+     "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxes"
+     "MinorityInterestAndIncomeLossFromEquityMethodInvestments",
+     "us-gaap:IncomeTaxExpenseBenefit"),
+)]
 XLINK = "{http://www.w3.org/1999/xlink}"
 
 
@@ -851,7 +864,8 @@ def _hecho(idx, tag, anual, original):
     val = float(h["val"])
     if not no_propio and val and not por_accn:
         # Un filing posterior que repite el valor con el signo contrario dice que uno de los dos etiquetó mal. Lo
-        # decide la suma que la empresa declara en el linkbase de cálculo; si ninguna cierra, el último que lo repite.
+        # decide la suma que la empresa declara en el linkbase de cálculo o una de IDENTIDADES; si ninguna cierra, el
+        # último que lo repite.
         # Contar filings no sirve: el 20-F 2021 de CIG etiquetó el impuesto en -946 y el de 2023 lo repite así, y el
         # 20-F 2025 de TIMB invierte el resultado antes de impuestos de 2022, que el de 2024 repite bien. Uno con otro
         # valor reexpresa y no opina: los gastos de CIG 2021 son 1.205 en el 20-F 2023
@@ -868,32 +882,35 @@ def _hecho(idx, tag, anual, original):
 
 
 def _por_suma(idx, tag, anual, unidad, valor, accns):
-    """El signo de valor que cierra las sumas del linkbase de cálculo de los filings accns en que entra tag, con valor
-    y signo; None si ninguna decide o si no coinciden. Cada miembro vale lo que declara el anual mismo o, si no lo
-    declara, el primer filing que lo hace; un miembro sin dato no suma, como en XBRL, pero el padre tiene que estar.
-    Una suma decide si cierra con un solo signo, con TOL_SUMA del mayor de sus miembros, y no la decide un miembro
-    que algún filing repite con el signo contrario."""
-    decididos = set()
+    """El signo de valor que cierra las sumas en que entra tag, con valor y signo: las de IDENTIDADES y las del
+    linkbase de cálculo de los filings accns. None si ninguna decide o si no coinciden. Cada miembro vale lo que
+    declara el anual mismo o, si no lo declara, el primer filing que lo hace; en el linkbase un miembro sin dato no
+    suma, como en XBRL, pero el padre tiene que estar, y en IDENTIDADES tienen que estar todos. Una suma decide si
+    cierra con un solo signo, con TOL_SUMA del mayor de sus miembros, y no la decide un miembro que algún filing
+    repite con el signo contrario."""
+    relaciones = [(padre, hijos, True) for padre, hijos in IDENTIDADES]
     for accn in dict.fromkeys(accns):
         ruta = _calculo_xbrl(anual["cik"], accn)
-        if not ruta:
+        if ruta:
+            relaciones += [(padre, hijos, False) for arbol in _roles_calculo(ruta).values()
+                           for padre, hijos in arbol.items()]
+    decididos = set()
+    for padre, hijos, completa in relaciones:
+        pesos = {padre: 1.0}
+        for hijo, peso in hijos:
+            pesos[hijo] = pesos.get(hijo, 0.0) - peso
+        if tag not in pesos:
             continue
-        for arbol in _roles_calculo(ruta).values():
-            for padre, hijos in arbol.items():
-                pesos = {padre: 1.0}
-                for hijo, peso in hijos:
-                    pesos[hijo] = pesos.get(hijo, 0.0) - peso
-                if tag not in pesos:
-                    continue
-                otros = {m: _declarados(idx, m, anual, unidad) for m in pesos if m != tag}
-                if any(v and v[0] and -v[0] in v for v in otros.values()) or (padre != tag and not otros[padre]):
-                    continue
-                presentes = {m: v[0] for m, v in otros.items() if v}
-                resto = sum(pesos[m] * x for m, x in presentes.items())
-                tolerancia = TOL_SUMA * max([abs(x) for x in presentes.values()] + [valor])
-                cierran = [s for s in (1, -1) if abs(resto + pesos[tag] * s * valor) <= tolerancia]
-                if len(cierran) == 1:
-                    decididos.add(cierran[0] * valor)
+        otros = {m: _declarados(idx, m, anual, unidad) for m in pesos if m != tag}
+        if any(v and v[0] and -v[0] in v for v in otros.values()) or (padre != tag and not otros[padre]) \
+                or (completa and not all(otros.values())):
+            continue
+        presentes = {m: v[0] for m, v in otros.items() if v}
+        resto = sum(pesos[m] * x for m, x in presentes.items())
+        tolerancia = TOL_SUMA * max([abs(x) for x in presentes.values()] + [valor])
+        cierran = [s for s in (1, -1) if abs(resto + pesos[tag] * s * valor) <= tolerancia]
+        if len(cierran) == 1:
+            decididos.add(cierran[0] * valor)
     return decididos.pop() if len(decididos) == 1 else None
 
 
