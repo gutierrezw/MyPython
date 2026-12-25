@@ -15,10 +15,9 @@ from Modulos_python import (
 from Mysql_13F import Fondos13F
 from Mysql_Market import MarketScreen
 from Modulos_Utilitarios import read_json_tmp
-from edgar_13f import sec_tickers
+from edgar_13f import SEC_HEADERS, sec_tickers
 
 _logger = logging.getLogger("InstitucionalScore")
-_EDGAR_HEADERS = {"User-Agent": "InversionesWildaga Research Bot (gutierrez.madrid.wilmer@example.com)"}
 _EDGAR_IDX_URL = "https://www.sec.gov/Archives/edgar/full-index/{anio}/QTR{trimestre}/company.idx"
 # el padron se arma con el trimestre en curso y los 3 anteriores: un fondo que presenta su primer 13F entra
 # en la corrida siguiente. Hasta el 2026-12-22 las URL estaban fijas en 2025-T4 y 2026-T1, y ningun filer
@@ -187,7 +186,7 @@ def _parse_edgar_idx() -> tuple:
     ]
     for url in urls:
         try:
-            r = requests.get(url, headers=_EDGAR_HEADERS, timeout=60)
+            r = requests.get(url, headers=SEC_HEADERS, timeout=60)
             if not r.ok:
                 continue
             for line in r.text.splitlines():

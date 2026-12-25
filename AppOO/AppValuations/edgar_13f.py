@@ -7,7 +7,6 @@ from Modulos_python import ET, logging, re, requests, time, date, timedelta
 from Mysql_13F import Fondos13F
 
 _logger = logging.getLogger("InstitucionalScore")
-_EDGAR_HEADERS = {"User-Agent": "InversionesWildaga Research Bot (gutierrez.madrid.wilmer@example.com)"}
 SEC_HEADERS = {"User-Agent": "AppOO research@appoo.com"}
 _EDGAR_SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 _EDGAR_ARCHIVES_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc_no_dashes}/{filename}"
@@ -32,7 +31,7 @@ def _sec_get(url: str, timeout: int = 20) -> requests.Response | None:
         if attempt > 0:
             time.sleep(5 * attempt)
         try:
-            r = requests.get(url, headers=_EDGAR_HEADERS, timeout=timeout)
+            r = requests.get(url, headers=SEC_HEADERS, timeout=timeout)
             if r.status_code == 503:
                 continue
             r.raise_for_status()

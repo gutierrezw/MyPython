@@ -12,12 +12,12 @@ import sys
 
 sys.path.insert(0, "..")
 from Modulos_python import os, time, json, requests, datetime, timezone
+from edgar_13f import SEC_HEADERS
 
 # =====================================================
 # Configuración
 # =====================================================
 BASE_DIR = r"C:\Users\InversionesWildaga\Documents\MyPython\AppOO\EDGAR"
-HEADERS = {"User-Agent": "InversionesWildaga Research Bot (gutierrez.madrid.wilmer@example.com)"}
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SEC_SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 
@@ -33,7 +33,7 @@ FOREIGN_DETECTION_FORMS = ["20-F"]  # Solo 20-F cuenta para detectar foreign fil
 def get_cik_from_ticker(ticker: str) -> str | None:
     """Busca el CIK correspondiente a un ticker."""
     try:
-        r = requests.get(SEC_TICKERS_URL, headers=HEADERS)
+        r = requests.get(SEC_TICKERS_URL, headers=SEC_HEADERS)
         r.raise_for_status()
         data = r.json()
         for entry in data.values():
@@ -48,7 +48,7 @@ def get_filings_metadata(cik: str) -> dict:
     """Obtiene metadatos de filings desde submissions.json."""
     url = SEC_SUBMISSIONS_URL.format(cik=int(cik))
     try:
-        r = requests.get(url, headers=HEADERS)
+        r = requests.get(url, headers=SEC_HEADERS)
         if r.status_code == 404:
             # print(f"⚠️ No se encontró submissions para CIK {cik}")
             return {}
@@ -69,7 +69,7 @@ def download_filing_file(cik: str, accession: str, filename: str, save_dir: str)
         return
 
     try:
-        r = requests.get(base_url, headers=HEADERS)
+        r = requests.get(base_url, headers=SEC_HEADERS)
         if r.status_code == 404:
             print(f"❌ No encontrado: {filename}")
             return
@@ -103,7 +103,7 @@ def download_zip_files(cik: str, ticker: str, accession: str, save_dir: str):
     zip_files_downloaded = []
 
     try:
-        r = requests.get(index_url, headers=HEADERS)
+        r = requests.get(index_url, headers=SEC_HEADERS)
         if r.status_code == 404:
             return []
         r.raise_for_status()
@@ -121,7 +121,7 @@ def download_zip_files(cik: str, ticker: str, accession: str, save_dir: str):
 
         if not os.path.exists(local_path):
             try:
-                rz = requests.get(url, headers=HEADERS)
+                rz = requests.get(url, headers=SEC_HEADERS)
                 if rz.status_code == 404:
                     continue
                 rz.raise_for_status()
